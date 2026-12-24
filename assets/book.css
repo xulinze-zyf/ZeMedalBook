@@ -199,3 +199,9 @@ label.field input.suggested{background:#fff7dc;border-color:#eccf97}
 .tools{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0}
 .tools button,.tools .check{font-size:14px;padding:8px 0}
 .scanline .link:first-child{border-right:1px solid #d9cabc;border-radius:0;padding-left:0;padding-right:10px;height:21px}
+.zeMark{display:flex;align-items:center;gap:14px;border-radius:18px;background:#84223b url("ribbon.svg") center/cover;padding:17px;color:#fff8eb;margin:10px 0 16px}
+.zeMark>span{font:italic bold 28px Georgia,serif;display:grid;place-items:center;color:#80243a;background:#ffe3a2;border-radius:50%;width:54px;height:54px;flex-shrink:0}
+.zeMark b{font-size:20px;letter-spacing:.1px}.zeMark small{display:block;margin-top:4px;color:#fff0cf}
+.zeInfo h3{margin:17px 0 5px;font-size:16px}.zeInfo small{color:var(--ink2)}
+.zeNotices{display:grid;gap:9px;margin:0 0 18px}.zeNotices button.secondary{width:100%;margin:0;justify-content:flex-start;padding-left:18px}
+#noticeText{font:13px/1.6 monospace;background:var(--paper);color:var(--ink);margin:12px 0 18px;max-height:57vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;-webkit-user-select:text;user-select:text}

@@ -1,0 +1,61 @@
+name: 故障反馈 · Bug report
+description: 用虚构样本说明可重复的操作和异常。Use synthetic data only.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容可能公开。请勿上传真实证件、备份、密钥、完整日志或未脱敏的截图。
+        安全或隐私事件请先阅读 [SECURITY.md](https://github.com/xulinze-zyf/ZeMedalBook/blob/main/SECURITY.md)，不要公开描述细节。
+        Reports may be public. Use fictional samples and omit personal data. Report security issues privately.
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本 / App version
+      description: 见「我的 → 关于荣誉册」。
+      placeholder: "4.3.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Android 版本 / Android version
+      description: 可填写设备品牌，请勿填写设备编号或账号。
+      placeholder: Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 功能 / Feature
+      options:
+        - 照片或相机 / Photos
+        - PDF 和文件夹 / Documents
+        - 文字识别与校对 / OCR
+        - 档案与提醒 / Records
+        - 导出 / Export
+        - 升级、备份与恢复 / Migration and backup
+        - 界面与其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: "例如，用自行制作的两页示例 PDF，打开添加菜单，选择 PDF 后切换到列表。"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果 / Expected and actual results
+      description: 错误提示中若有姓名、文件名、路径或编号，请替换为示例文字。Redact identifying details.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私检查 / Privacy check
+      options:
+        - label: 已确认没有真实个人资料、备份、凭据或未脱敏的附件。No personal data, backups or secrets.
+          required: true

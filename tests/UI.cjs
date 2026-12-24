@@ -61,6 +61,29 @@ async function run(width,height){
  }
  await p.goto('https://shelf.invalid/index.html?new');
  await checkUI('home');
+ await many('me','about');await checkUI('about');
+ ok((await p.innerText('.zeMark')).includes('ZeMedalBook'),'branded offline about');
+ await click('privacyInfo');await checkUI('privacy');
+ ok((await p.innerText('.zeInfo')).includes('撤销')&&(await p.innerText('.zeInfo')).includes('永久删除'),'permission and deletion instructions');
+ await p.locator('#overlay [data-do="about"]').click();await click('usageInfo');await checkUI('usage');
+ ok((await p.innerText('.zeInfo')).includes('只校验'),'verify backup before retiring device');
+ await p.locator('#overlay [data-do="about"]').click();await click('licenseMenu');await checkUI('licenses');
+ const notices=['project','components','paddle','rapid','runtime','notices'];
+ ok(await p.locator('[data-do="noticePage"]').count()===notices.length,'all packaged notices discoverable');
+ for(let i=0;i<notices.length;i++){
+  await click('noticePage',i);
+  const req=await last('licenseText');
+  ok(req.name===notices[i],'notice key');
+  await p.evaluate(key=>{
+   receive('licenseText',{name:key,text:'<b>Ze</b> '+ 'A'.repeat(150)});
+   receive('licenseText',{name:'stale',text:'ignore'});
+  },req.name);
+  ok((await p.textContent('#noticeText')).startsWith('<b>Ze</b>')&&!(await p.locator('#noticeText b').count()),'license rendered as plain text');
+  await click('licenseMenu');
+ }
+ await many('dismiss','home');
+ await p.evaluate(()=>receive('licenseText',{name:'project',text:'late'}));
+ ok(!await p.locator('#noticeText').count(),'closed license stays closed');
  const privacy=await p.evaluate(()=>{
   const oldHolder=items[2].holder;
   items[2].holder='隐藏姓名';items[2].location='隐藏位置';items[6].review=true;items[6].holder='待校对姓名';

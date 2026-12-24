@@ -46,7 +46,7 @@ function backupMenu(){
  ${count?option('backup','save','导出加密备份','共 '+count+' 份，含草稿、正反面、附件与材料包') : ''}
  ${option('restore','restore','校验或恢复备份','先查看差异，支持 HBK 和旧版奖状册 ZIP')}
  <label class="field">有变化时提醒备份<select id="interval">${[0,7,30,90].map(n=>`<option value="${n}" ${n===(health.interval||0)?'selected':''}>${n?'每 '+n+' 天提醒':'不提醒'}</option>`).join('')}</select></label>
- <div class="hint">${icon('lock',15)}换机或卸载前，请把备份复制到另一台设备，另外保存密码。回收站不参与备份。旧版 ZIP 没有加密。</div>`);
+ <div class="hint">${icon('lock',15)}换机前，请另存 HBK 到其他设备并单独保管密码。点「校验或恢复备份」选「只校验」。确认新机可用后再清理旧机。回收站不参与备份，旧版 ZIP 没有加密。</div>`);
  $('#interval').onchange=e=>{let days=Number(e.target.value);dismiss();send('backupInterval',{days},'更新提醒…');};
 }
 function closeExtra(){

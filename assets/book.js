@@ -602,14 +602,41 @@ function me(){
  ${line('audit','check','检查本机文件','验证加密原件、背面、附件和缩略图')}
  ${line('archived','folder','已归档','共 '+items.filter(x=>matches(x,'archived')).length+' 份，不在首页展示')}
  ${line('trash','trash','回收站','共 '+items.filter(x=>x.trashed).length+' 份，可恢复或永久删除')}
- ${line('about','file','关于荣誉册','版本 4.3.0 和隐私说明')}</section>`+nav('me'));
+ ${line('about','file','关于荣誉册','ZeMedalBook 4.3.1 · 隐私与许可')}</section>`+nav('me'));
 }
+const noticeNames={project:'MITNC-1.0',components:'组件和模型来源',paddle:'PaddleOCR',rapid:'RapidOCR',runtime:'ONNX Runtime',notices:'第三方版权声明'};
 function about(){
- sheet('关于荣誉册',`<p>收录的原件、预览和档案信息在本机加密保存。保存在应用外的原图、材料、台账和长图需要你自行保管。</p>
- <p>打开「从相册选择」后，可以允许应用读取照片来显示相册、添加月份和缩略图。只有确认导入的照片会收录到荣誉册。可在系统设置中撤销授权，也可使用「系统文件」单独选择原件。「选择 PDF」可浏览你主动授权的文件夹和子文件夹。只有确认导入的文件会收录。可在选取页的「管理」移除文件夹授权。</p>
- <p>应用内识别使用 PP-OCRv4 和 ONNX Runtime，模型来自 RapidOCR。图片和 PDF 可在本机识别。多页 PDF 默认处理第一页，可在编辑页切换。识别结果仅供校对。</p>
- <p>回收站保留到手动删除。提醒受手机的通知权限和后台调度影响。</p>
- ${act('dismiss','知道了','','','secondary')}`);
+ sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.1 · © 2026 Ze</small></div></div>
+ <p>在手机上收好每一份荣誉。无需注册，文字识别在本机完成。</p>
+ ${option('privacyInfo','lock','隐私政策','权限、文件存储、删除与反馈')}
+ ${option('usageInfo','check','使用须知','换机、备份、识别与导出风险')}
+ ${option('licenseMenu','file','软件许可与致谢','MITNC-1.0 和第三方组件')}
+ <p class="hint">问题反馈请使用虚构样本，不要发送真实证件、备份或密码。</p>`);
+}
+function infoPage(privacy){
+ sheet(privacy?'隐私政策':'使用须知',`<div class="zeInfo">${privacy?`
+ <small>荣誉册 4.3.1 · 2026 年 12 月 25 日</small>
+ <h3>谁能看到档案</h3><p>应用不申请联网权限，不设账号、广告或分析服务。导入的原件、预览、识别文字、字段和草稿在本机加密保存。解锁手机的人可能看到档案，建议在「我的」开启应用锁。</p>
+ <h3>相册、相机和文件夹</h3><p>相册权限用于显示可访问照片、缩略图和月份。也可点「系统文件」单独选取。拍照调用系统相机。PDF 文件夹只在你授权后读取，包括子文件夹。仅确认导入的文件会收录。</p>
+ <p>可在系统设置撤销相册权限，或在「选择 PDF → 管理」移除文件夹授权。撤销不会删除已导入副本。所选云盘、输入法和系统相机按各自设置处理数据。</p>
+ <h3>本机记录与提醒</h3><p>预览、拍照、识别和恢复时可能产生临时文件。用完后尝试清理，中断可能导致短暂残留。应用锁开关、提醒日期和部分显示偏好另存在本机。通知不显示姓名或证件号，可在系统设置关闭。开机权限用于保留提醒任务。</p>
+ <h3>删除和分享</h3><p>移入回收站后仍可恢复，需在回收站永久删除。删除本机档案不会清除相册、原始 PDF、外部备份或已导出的文件。未加密的导出副本由你自行管理。</p>
+ <h3>问题反馈</h3><p>请在项目 GitHub 的 Issues 使用虚构资料说明步骤。不要附原件、备份、密码、个人信息或未脱敏的截图。安全问题请按仓库 SECURITY.md 私下报告。</p>`:`
+ <h3>换机或升级前</h3><p>到「我的 → 备份与恢复」导出加密备份，复制到另一台设备，用「校验或恢复备份」检查后选「只校验」。确认新机能恢复前，保留旧机数据和旧备份。不要依赖系统换机工具。</p>
+ <h3>备份与密码</h3><p>回收站不参与备份。请单独保管 HBK 密码，遗忘后无法找回。卸载或清除应用数据可能导致本机资料永久丢失。旧版 ZIP 备份没有加密。</p>
+ <h3>识别与提醒</h3><p>识别结果可能有误，应用不鉴定证书真伪。请对照原件核实姓名、编号和日期。通知可能受手机省电和权限设置影响，重要期限请另行记录。</p>
+ <h3>导出前请核对</h3><p>原件、Word、Excel、PDF、长图和材料 ZIP 都不受备份密码保护。请逐页检查标题、二维码、编号和附图。图片版 PDF 不保留原文件的电子签名和文本层。</p>`}</div>
+ ${act('about','返回关于荣誉册','back','','secondary')}`);
+}
+function licenseMenu(){
+ sheet('软件许可与致谢',`<p>原创部分采用 MIT + NO CLAUDE 1.0。第三方库、模型和相关文件保留各自的上游许可。下列文本随应用提供，离线可读。</p>
+ <div class="zeNotices">${Object.keys(noticeNames).map(k=>act('noticePage',noticeNames[k],'file',k,'secondary')).join('')}</div>
+ ${act('about','返回关于荣誉册','back','','secondary')}`);
+}
+function noticePage(name){
+ if(!Object.prototype.hasOwnProperty.call(noticeNames,name))return;
+ sheet(noticeNames[name],`<pre id="noticeText" data-name="${name}" aria-live="polite">正在读取…</pre>${act('licenseMenu','返回许可列表','back','','secondary')}`);
+ send('licenseText',{name});
 }
 function stats(scroll=0){
  const source=active().filter(x=>!nonPublic(x));
@@ -632,6 +659,11 @@ function showRaw(text,n=-1){
  sheet('识别原文'+(n>=0?' · 第 '+(n+1)+' 页':''),`<p>请和原图核对，可长按选中复制。</p><div class="raw">${esc(text||'暂无识别文字')}</div>${act('dismiss','关闭','','','secondary')}`);
 }
 window.receive=function(event,data){
+ if(event==='licenseText'){
+  const box=$('#noticeText');
+  if(box&&box.dataset.name===data.name)box.textContent=data.text;
+  return;
+ }
  if(pdfBrowser.receive(event,data)||pdfPicker.receive(event,data)||albumPicker.receive(event,data))return;
  if(data&&data.preferences){if(typeof data.systemDark==='boolean')nativeDark=data.systemDark;prefs=data.preferences;applyTheme();}
  if(lifeEvent(event,data))return;
@@ -716,6 +748,9 @@ document.addEventListener('click',e=>{
  case 'dismiss':dismiss();break;
  case 'reload':case 'lock':case 'notices':send(a);break;
  case 'about':about();break;
+ case 'privacyInfo':case 'usageInfo':infoPage(a==='privacyInfo');break;
+ case 'licenseMenu':licenseMenu();break;
+ case 'noticePage':noticePage(k);break;
  case 'add':add();break;
  case 'addBack':add(true);break;
  case 'pdfPick':case 'privatePdf':case 'backPdf':pdfBrowser.open(a==='privatePdf'?{privateImport:true}:a==='backPdf'?{back:id}:{});break;
@@ -796,4 +831,3 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')window.goBack();});
-

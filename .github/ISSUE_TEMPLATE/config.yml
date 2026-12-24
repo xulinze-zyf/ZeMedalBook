@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全和隐私事件 / Security and privacy reports
+    url: https://github.com/xulinze-zyf/ZeMedalBook/blob/main/SECURITY.md
+    about: 请先阅读私密反馈流程。Read the private reporting process before sharing details.
+  - name: 使用指南 / User guide
+    url: https://github.com/xulinze-zyf/ZeMedalBook/blob/main/docs/guide.md
+    about: 查看导入、校对、备份和恢复说明。

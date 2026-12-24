@@ -22,8 +22,11 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
 New-Item -ItemType Directory -Force -Path "$stage\classes","$stage\dex",$SigningDir,(Split-Path -Parent $Destination) | Out-Null
 Copy-Item -LiteralPath $jar -Destination "$stage\android.jar"
+New-Item -ItemType Directory -Path "$stage\notices" | Out-Null
+Copy-Item -LiteralPath 'LICENSE' -Destination "$stage\notices\ze-license.txt"
+Copy-Item -LiteralPath 'THIRD_PARTY_NOTICES.md' -Destination "$stage\notices\components.txt"
 Invoke-BuildStep "$tools\aapt2.exe" @("compile","--dir","res","-o","$stage\compiled.zip")
-Invoke-BuildStep "$tools\aapt2.exe" @("link","-o","$stage\unsigned.apk","--manifest","AndroidManifest.xml","-I","$stage\android.jar","-A","assets","$stage\compiled.zip")
+Invoke-BuildStep "$tools\aapt2.exe" @("link","-o","$stage\unsigned.apk","--manifest","AndroidManifest.xml","-I","$stage\android.jar","-A","assets","-A","$stage\notices","$stage\compiled.zip")
 $sources = (Get-ChildItem -Path "$PSScriptRoot\src" -Recurse -Filter *.java).FullName
 Invoke-BuildStep "$bin\javac.exe" (@("-J-Duser.language=en","-encoding","UTF-8","-source","8","-target","8","-bootclasspath","$tools\core-lambda-stubs.jar;$jar","-cp","libs\ort.jar","-d","$stage\classes") + $sources)
 Invoke-BuildStep "$bin\jar.exe" @("cf","$stage\app.jar","-C","$stage\classes",".")

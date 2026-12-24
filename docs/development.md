@@ -22,7 +22,9 @@
 - Book、DeviceKey 和 Seal 管理原件、预览及加密索引。应用的数据密钥由 [Android Keystore](https://developer.android.com/privacy-and-security/keystore) 中的密钥封装。持久文件使用分块 AES-256-GCM。备份单独使用随机盐、PBKDF2-HMAC-SHA256 和 600000 次迭代。预览、导入和识别过程中会短暂使用私有临时文件，正常结束后删除，异常中断在下次打开清理。提醒调度仅单独记录日期、提醒间隔和状态，无姓名或证件号码。此实现未经过独立安全审计。
 - ReaderEngine 实现文字检测、分行和 CTC 解码。Suggest 在手机本地建议字段。Android 15 或更高版本会尝试通过 [PdfRenderer.Page](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page) 取得 PDF 文字，无法读取时回退为图像识别。修正照片会生成预览，保留原始字节。OCR 对阴影、手写字、倾斜或复杂排版有局限。
 - Word 以原生表格和段落生成 DOCX。逐份证明材料选择附图时只取原件首页。Packet 将经过校正、遮挡、水印和压缩的页面以 JPEG 写入 PDF 或 ZIP，不保留源 PDF 的电子签名、表单或可搜索文本。
-- 发布前已进行桌面数据测试、模拟原生接口的界面测试、OCR 样本测试、输出结构测试和 APK 签名检查。没有连接 Android 设备，首次覆盖安装、密钥、相机授权、文件选择、通知、应用锁及 Android 图片处理和压缩效果仍需在目标手机验证。应用内网页采用打包资源，须有正常可用的系统 WebView。
+- 已进行桌面测试、模拟原生接口的界面测试、OCR 样本检查及签名验证。两台 Android 15 模拟器还验证了覆盖安装与跨设备恢复。相机、指纹、通知调度和厂商文件选择器仍需在真实手机上验证。应用内网页使用打包资源，须有正常可用的系统 WebView。详见 [4.3.1 验证记录](verification-4.3.1.md)。
+- 清单关闭系统自动备份，并在 `res/xml/data_extraction_rules.xml` 中为 Android 12 及以上分别排除云备份和设备迁移。此举是为了避免仅复制本机加密目录却缺少原设备密钥，参见 [Android 备份规则](https://developer.android.com/identity/data/autobackup)。换机请使用可在新设备验证并解密的 HBK。
+- 构建时从仓库根目录将 `LICENSE` 和 `THIRD_PARTY_NOTICES.md` 加入 APK。应用只通过固定列表读取本地许可文件，使用纯文本展示。
 
 ## 组件
 
@@ -92,3 +94,18 @@ $stubs=(Get-ChildItem tests/provider -Recurse -Filter '*.java').FullName
 javac -encoding UTF-8 -cp $cp -d build/providertests @stubs "$src/PdfFolders.java"
 java -cp "build/providertests;$cp" cn.local.medalbook.ProviderTest
 ~~~
+
+## 发布前检查
+
+在项目根目录用 Python 3.10 或更新版本执行。脚本只依赖标准库和 Git。请先将本次准备提交的文件加入暂存区，或在干净的检出目录运行。若没有安装包，可以省略最后的 APK 参数。
+
+~~~powershell
+py -3 tests/verify_release.py build/MedalBook.apk
+~~~
+
+脚本检查 Git 跟踪路径、常见凭据标记、本地文档链接、联网权限、数据迁移排除规则、版本信息以及 APK 内的资产、许可和动态库。签名由构建脚本中的 `apksigner` 验证。自动检查无法判断截图中的内容是否属于真实用户，需逐张目视复核。
+
+1. 只在隔离设备和虚构数据上演练旧版升级、错误密码、只校验、跨设备恢复、重启和原件导出。实际测试和限制随版本记录归档。
+2. 检查 Git 历史、分支、标签、发布附件、Issue 和 Actions 日志中是否有个人信息或签名材料。不得将备份、私钥、原件、密码或生产日志放入仓库。
+3. 对照上个发布版核验包名、版本代码和签名证书。在 Releases 附上同次构建的 APK、许可和校验值，保留历史发布。
+4. 若仓库改为公开，可在仓库的安全设置中启用 [GitHub 私密漏洞报告](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)。在入口启用前，按 [SECURITY.md](../SECURITY.md) 的流程联系维护者。

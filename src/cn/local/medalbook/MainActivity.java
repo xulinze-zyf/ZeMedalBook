@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
         pdfReview=new PdfReview(getContentResolver());
         pdfFolders=new PdfFolders(getContentResolver(),this::send);
         web = new WebView(this);
+        web.setSaveEnabled(false);
+        web.setSaveFromParentEnabled(false);
         root.addView(web, new FrameLayout.LayoutParams(-1,-1));
         setupLock(root);setContentView(root);
         web.setBackgroundColor(Color.rgb(251,248,241));
@@ -132,9 +134,31 @@ public final class MainActivity extends Activity {
         final String js="window.receive("+JSONObject.quote(name)+",JSON.parse("+JSONObject.quote(String.valueOf(data))+"));";
         runOnUiThread(()->{
             if (closed) return;
-            if (ready) web.evaluateJavascript(js,null);
+            if (ready&&!locked) web.evaluateJavascript(js,null);
             else queued.add(js);
         });
+    }
+    // Only deliver archived records to the screen after a successful unlock.
+    private void deliverPending(){
+        if(closed||locked||!ready)return;
+        for(String script:queued) web.evaluateJavascript(script,null);
+        queued.clear();
+    }
+    private void readNotice(String name)throws Exception{
+        String file;
+        switch(name){
+            case "project":file="ze-license.txt";break;
+            case "components":file="components.txt";break;
+            case "paddle":file="paddle-license.txt";break;
+            case "rapid":file="rapid-license.txt";break;
+            case "runtime":file="onnx-license.txt";break;
+            case "notices":file="onnx-notices.txt";break;
+            default:throw new IOException("未知的许可文件");
+        }
+        try(InputStream in=getAssets().open(file); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            Book.transfer(in,out,1024*1024,null);
+            send("licenseText",new JSONObject().put("name",name).put("text",out.toString("UTF-8")));
+        }
     }
     private boolean systemDark(){
         return (getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -196,6 +220,7 @@ public final class MainActivity extends Activity {
             send("lock",String.valueOf(enabled));
         }
         locked=false;guard.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
+        deliverPending();
         if(folderResult!=null){send("pdfFolderChange",JSONObject.quote(folderResult));folderResult=null;}
         if(waitingPdfs!=null){
             List<Uri> chosen=waitingPdfs;waitingPdfs=null;reviewPdfs(chosen);
@@ -326,8 +351,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(closed)return;
                     ready=true;
-                    for(String script:queued)web.evaluateJavascript(script,null);
-                    queued.clear();
+                    deliverPending();
                 });
                 return;
             }
@@ -344,6 +368,7 @@ public final class MainActivity extends Activity {
                     if(book==null)throw new IOException("暂时无法读取本机档案");
                     String id=data.optString("id");
                     switch(action){
+                        case "licenseText":readNotice(data.getString("name"));break;
                         case "pdfLayout":{
                             int n=data.getInt("columns");
                             if(n==1||n>=3&&n<=5)ExpiryJob.prefs(MainActivity.this).edit().putInt("pdfColumns",n).apply();
@@ -466,7 +491,7 @@ public final class MainActivity extends Activity {
                             send("raw",new JSONObject().put("id",id).put("raw",raw).put("page",row.optInt("scanPage",-1)));
                             break;
                         }
-                        
+
                         case "save":
                             if(book.list().length()>0&&data.optBoolean("hasBack")&&!data.optString("kind").equals("id"))throw new IOException("已有背面，请保留在个人证件中");
                             book.save(data);changed("saved","已保存");break;
@@ -619,6 +644,8 @@ public final class MainActivity extends Activity {
     }
     private EditText password(String hint){
         EditText box=new EditText(this);box.setHint(hint);box.setSingleLine(true);
+        box.setSaveEnabled(false);
+        box.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         box.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         box.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         return box;
@@ -753,7 +780,7 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
-        closed=true;activeScans.clear();clearBackup();gallery.destroy();pdfFolders.destroy();pdfReview.close(null);waitingPdfs=null;
+        closed=true;queued.clear();activeScans.clear();clearBackup();gallery.destroy();pdfFolders.destroy();pdfReview.close(null);waitingPdfs=null;
         if(passwordDialog!=null)passwordDialog.dismiss();
         web.removeJavascriptInterface("MedalBook");
         web.destroy();

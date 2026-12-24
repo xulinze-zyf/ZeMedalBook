@@ -1,5 +1,12 @@
 # 版本记录
 
+## [4.3.1](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.1)
+
+- 「我的 → 关于荣誉册」新增 Ze 标识和离线可读的隐私政策、使用须知、许可与组件声明。
+- 开启应用锁后，档案内容等界面消息等到解锁成功才交给网页界面。关闭网页视图和备份密码输入框的自动状态保存。
+- Android 12 及以上明确排除云备份和系统换机复制。换机请使用手动导出并校验过的加密 HBK。
+- 沿用包名、签名和 HBK 格式，版本代码为 13。详见[验证记录](docs/verification-4.3.1.md)。
+
 ## [4.3.0](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.0)
 
 - 「选择 PDF」先进入荣誉册的文件浏览页。首次添加常用文件夹时，系统会请求读取授权。

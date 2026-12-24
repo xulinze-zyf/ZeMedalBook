@@ -1,0 +1,29 @@
+name: 功能建议 · Feature request
+description: 分享一个想改善的使用场景。Describe a workflow you would like to improve.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请使用虚构例子，勿附真实证件、个人资料、备份或密码。
+        Examples should be fictional. Do not include personal data, backups or passwords.
+  - type: textarea
+    id: situation
+    attributes:
+      label: 你想完成什么 / What are you trying to do?
+      placeholder: "例如，每学期按获奖日期整理一份报名清单。"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的操作或结果 / Desired change
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私检查 / Privacy check
+      options:
+        - label: 只使用虚构示例，不含个人资料或密钥。Fictional examples only.
+          required: true

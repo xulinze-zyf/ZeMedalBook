@@ -1,10 +1,10 @@
 # ZeMedalBook · 荣誉册
 
+[English](README.en.md)　·　**Android 8.0+**　·　**离线 OCR**　·　**免注册**　·　**[MITNC-1.0](LICENSE)**
+
 在 Android 手机上整理奖状、证书和个人证件。拍照或导入 PDF 后，在本机识别并校对内容。需要交材料时，选好顺序就能导出一份清单或一套证明。
 
-**Android 8.0+**　·　**离线 OCR**　·　**免注册**　·　**[MITNC-1.0](LICENSE)**
-
-[下载 v4.3.0 安装包](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.0)　·　[使用指南](docs/guide.md)　·　[构建与测试](docs/development.md)　·　[版本记录](CHANGELOG.md)
+[下载 v4.3.1 安装包](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.1)　·　[使用指南](docs/guide.md)　·　[隐私政策](PRIVACY.md)　·　[使用须知](DISCLAIMER.md)　·　[版本记录](CHANGELOG.md)
 
 | 档案首页 | 荣誉墙 | 求职材料包 |
 | :---: | :---: | :---: |
@@ -21,7 +21,7 @@
 
 ## 第一次使用
 
-1. 从 [Releases](https://github.com/xulinze-zyf/ZeMedalBook/releases) 下载 `ZeMedalBook-v4.3.0.apk`。若已安装旧版，请先导出并校验加密备份，再直接覆盖安装。请勿卸载或清除旧版数据。
+1. 从 [Releases](https://github.com/xulinze-zyf/ZeMedalBook/releases) 下载 `ZeMedalBook-v4.3.1.apk`。若已安装旧版，请先导出并校验加密备份，再直接覆盖安装。请勿卸载或清除旧版数据。
 2. 在首页点「添加」。选照片可用「从相册选择」。选 PDF 可用「选择 PDF → 添加文件夹」，也可以用「系统选文件」临时导入。
 3. 核对识别结果并保存。打开「我的」设置应用锁和备份提醒。OCR 可能识别错字或漏字，请重点核对姓名、编号和有效期。
 
@@ -29,7 +29,15 @@
 
 应用未声明联网权限。识别模型和推理库随安装包提供，档案在本机加密存储。换机前请将 `.hbk` 备份另存到设备外，单独保管密码并检查备份能否读取。
 
+在「我的 → 关于荣誉册」可离线阅读隐私政策、使用须知和软件许可。选择网盘、输入法或外部分享应用时，相关数据处理也受相应服务设置影响。
+
 **导出的原件、Word、Excel、PDF、长图和图片压缩包没有备份加密保护。** 分享前请检查文件内的文字、图片和水印。个人证件的副本需从详情页单独制作。
+
+## 使用反馈
+
+[提交故障或功能建议](https://github.com/xulinze-zyf/ZeMedalBook/issues/new/choose) 时，请用虚构样本描述步骤。请勿上传真实证件、备份、密码或带个人信息的截图。涉及安全或隐私问题时请走[私密反馈流程](SECURITY.md)。
+
+4.3.1 已在 Android 15 模拟器中完成覆盖升级和跨设备备份恢复。实际手机上的厂商差异仍需验证。首次使用时，建议先用一份虚构文件熟悉备份和恢复。
 
 ## 开发
 
@@ -37,7 +45,7 @@
 
 构建产物为 `build/MedalBook.apk`。首次本机构建会生成独立签名，不能直接覆盖发布版。发布签名及密码不在仓库中。
 
-[构建与测试说明](docs/development.md) · [4.3.0 验证记录和真机待测项](docs/verification-4.3.0.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
+[构建与测试说明](docs/development.md) · [4.3.1 验证记录和真机待测项](docs/verification-4.3.1.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
 
 ## 许可 / License
 
