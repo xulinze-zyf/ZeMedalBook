@@ -1,0 +1,2 @@
+package android.content;
+public class UriPermission{ private final android.net.Uri u;public UriPermission(android.net.Uri u){this.u=u;} public boolean isReadPermission(){return true;} public android.net.Uri getUri(){return u;} }

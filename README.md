@@ -1,0 +1,48 @@
+# ZeMedalBook · 荣誉册
+
+在 Android 手机上整理奖状、证书和个人证件。拍照或导入 PDF 后，在本机识别并校对内容。需要交材料时，选好顺序就能导出一份清单或一套证明。
+
+**Android 8.0+**　·　**离线 OCR**　·　**免注册**　·　**[MITNC-1.0](LICENSE)**
+
+[下载 v4.3.0 安装包](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.0)　·　[使用指南](docs/guide.md)　·　[构建与测试](docs/development.md)　·　[版本记录](CHANGELOG.md)
+
+| 档案首页 | 荣誉墙 | 求职材料包 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="252" alt="首页按奖状、证书和证件分类，显示到期提醒"> | <img src="docs/screenshots/wall.png" width="252" alt="按年份查看已校对的奖状"> | <img src="docs/screenshots/pack.png" width="252" alt="选择并调整求职材料的导出顺序"> |
+
+截图来自应用界面测试，使用虚构档案和模拟的手机接口。
+
+## 从收录到使用
+
+- **找文件**　相册可切换每行 3 到 6 张。给常用文件夹授权一次，就能在应用内按文件名和子目录搜索 PDF、长按预览、多选导入。
+- **核对信息**　识别标题、姓名、编号、颁发单位和日期。可以保留草稿，之后继续校对，也能添加证件背面、附件和续证版本。
+- **整理经历**　按年份、成长阶段或标签查找档案。把喜欢的奖状放到荣誉墙，导出年度回顾长图。证件可设置到期提醒。
+- **准备材料**　保存常用组合，按顺序导出 Word、Excel 台账、图片版 PDF 或图片压缩包。制作图片副本时可以添加用途水印，逐页遮挡隐私信息。
+
+## 第一次使用
+
+1. 从 [Releases](https://github.com/xulinze-zyf/ZeMedalBook/releases) 下载 `ZeMedalBook-v4.3.0.apk`。若已安装旧版，请先导出并校验加密备份，再直接覆盖安装。请勿卸载或清除旧版数据。
+2. 在首页点「添加」。选照片可用「从相册选择」。选 PDF 可用「选择 PDF → 添加文件夹」，也可以用「系统选文件」临时导入。
+3. 核对识别结果并保存。打开「我的」设置应用锁和备份提醒。OCR 可能识别错字或漏字，请重点核对姓名、编号和有效期。
+
+## 隐私与备份
+
+应用未声明联网权限。识别模型和推理库随安装包提供，档案在本机加密存储。换机前请将 `.hbk` 备份另存到设备外，单独保管密码并检查备份能否读取。
+
+**导出的原件、Word、Excel、PDF、长图和图片压缩包没有备份加密保护。** 分享前请检查文件内的文字、图片和水印。个人证件的副本需从详情页单独制作。
+
+## 开发
+
+使用 Java、Android 系统 WebView 和本地网页资源。仓库包含四种 ABI 的 ONNX Runtime 和中文识别模型。Windows 下准备好 JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0，设置 `JAVA_HOME` 与 `ANDROID_HOME` 后，在 PowerShell 中运行 `.\build.ps1`。
+
+构建产物为 `build/MedalBook.apk`。首次本机构建会生成独立签名，不能直接覆盖发布版。发布签名及密码不在仓库中。
+
+[构建与测试说明](docs/development.md) · [4.3.0 验证记录和真机待测项](docs/verification-4.3.0.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
+
+## 许可 / License
+
+Copyright © 2026 Ze
+
+项目原创部分采用 [MIT + NO CLAUDE License 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。除协议列明的 Anthropic 及相关主体外，其他使用者可按条款使用、修改、分发和商用。再分发时请保留版权声明和许可条款，继续遵守第 2 条。独立开发者的工具选择适用第 2(c) 条。第三方组件各自沿用[原许可](THIRD_PARTY_NOTICES.md)。
+
+Original work is source-available under [MITNC-1.0](LICENSE). Anthropic and the other parties defined in Section 2 are excluded. Independent use of tools is addressed in Section 2(c). Third-party software and models retain their upstream licenses.

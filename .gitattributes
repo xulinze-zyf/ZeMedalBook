@@ -1,0 +1,11 @@
+* text=auto eol=lf
+# Keep the original WebView bundle and OCR data byte-identical to the APK.
+assets/** -text whitespace=cr-at-eol
+*.so binary
+*.jar binary
+*.onnx binary
+*.png binary
+libs/** linguist-vendored
+assets/*-license.txt linguist-vendored
+assets/onnx-notices.txt linguist-vendored
+assets/characters.txt linguist-vendored

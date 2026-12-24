@@ -1,0 +1,727 @@
+'use strict';
+let packs=[],health={},growthStage='',draftTimer,checking=false,packEdit=null,packet=null;
+let drawing=false,pageReady=false,opening=false;
+const byId=id=>items.find(x=>x.id===id);
+const direct=(a,data={})=>window.MedalBook&&window.MedalBook.post(a,JSON.stringify(data));
+let draftStarted=false,lastDraft='',draftSeq=0,waitingDraft=0,saveInFlight=false;
+function draftHint(text){
+ const el=$('#draftState');if(el)el.textContent=text;
+}
+function flushDraft(){
+ if(page!=='edit'||!editing||!busy.hidden)return;
+ const form=readForm(),state=JSON.stringify(form);
+ if(state===lastDraft||(!draftStarted&&state===formOriginal))return;
+ draftStarted=true;lastDraft=state;waitingDraft=++draftSeq;
+ draftHint('正在保存草稿…');
+ direct('typing',{...form,seq:waitingDraft});
+}
+function scheduleDraft(){
+ clearTimeout(draftTimer);
+ if(page!=='edit'||!editing)return;
+ const state=JSON.stringify(readForm());
+ if(!draftStarted&&state===formOriginal)draftHint(editing.writing?'已找回上次编辑的内容':'编辑时自动保存到本机');
+ else if(!waitingDraft&&state===lastDraft)draftHint('草稿已保存到本机');
+ else draftHint('正在保存草稿…');
+ draftTimer=setTimeout(flushDraft,360);
+}
+function syncDraft(resuming){
+ if(page!=='edit'||!editing||!busy.hidden)return;
+ clearTimeout(draftTimer);
+ // A locked bridge may have dropped the previous request. Retry only if unconfirmed.
+ if(resuming&&waitingDraft)lastDraft='';
+ flushDraft();
+}
+document.addEventListener('visibilitychange',()=>syncDraft(!document.hidden));
+function leaveEditor(){
+ sheet('稍后继续填写？',`<p>${isNew||editing.review?'保留后，可以在「待校对」继续填写。':'草稿可在档案详情中继续编辑。正式保存前，原档案保持不变。'}</p>
+ ${act('keep','保留草稿','save','','primary')}<div class="actions">${act('dismiss','继续填写')}${act('discard',isNew?'放弃本次导入':'放弃本次修改')}</div>`);
+}
+function healthText(){
+ let h=health;
+ return list([h.time?'上次 '+new Date(h.time).toLocaleDateString('zh-CN'):'本机尚未备份',h.dirty?h.dirty+' 份待备份':'',h.removed?h.removed+' 份已移出':'',h.packages?'材料包有更新':'']);
+}
+function backupMenu(){
+ const count=items.filter(x=>!x.trashed).length;
+ sheet('备份与恢复',`<div class="healthbox">${icon('archive',23)}<span>${esc(healthText())}<small>本版写入后回读校验，仍请保留旧备份</small></span></div>
+ ${count?option('backup','save','导出加密备份','共 '+count+' 份，含草稿、正反面、附件与材料包') : ''}
+ ${option('restore','restore','校验或恢复备份','先查看差异，支持 HBK 和旧版奖状册 ZIP')}
+ <label class="field">有变化时提醒备份<select id="interval">${[0,7,30,90].map(n=>`<option value="${n}" ${n===(health.interval||0)?'selected':''}>${n?'每 '+n+' 天提醒':'不提醒'}</option>`).join('')}</select></label>
+ <div class="hint">${icon('lock',15)}换机或卸载前，请把备份复制到另一台设备，另外保存密码。回收站不参与备份。旧版 ZIP 没有加密。</div>`);
+ $('#interval').onchange=e=>{let days=Number(e.target.value);dismiss();send('backupInterval',{days},'更新提醒…');};
+}
+function closeExtra(){
+ posterJpg='';
+ if(checking){checking=false;direct('cancelRestore');}
+ if(packet){requestId++;packet=null;opening=false;pageReady=false;drawing=false;direct('releaseProof');}
+}
+function filesBlock(x){
+ let more=x.extras||[];
+ const button=(a,label,ic,key)=>act(a,label,ic,key,'fileact');
+ return versionPanel(x)+`<div class="subhead"><h2>附件与版本${more.length?' · '+more.length:''}</h2>${act('moreFile','添加','add')}</div>`+
+ (more.length?`<div class="group files">${more.map(f=>`<div><button data-do="openFile" data-key="${f.id}">${icon(f.revision?'time':'file',20)}<span>${esc(f.label)}<small>${f.revision?'版本记录':'附件'} · ${esc(f.ext.toUpperCase())} · ${new Date(f.created).toLocaleDateString('zh-CN')}</small></span></button>${button('fileMenu','管理','',f.id)}</div>`).join('')}</div>`:'<p class="tip">可附上证明、获奖通知或续证版本。附件单独保存，不参与材料包导出。</p>');
+}
+function newFile(){
+ sheet('添加关联文件',`<label class="field">文件用途<select id="fileRole"><option value="">附件</option><option value="revision">续证或历史版本</option></select></label>
+ <label class="field">文件名称<input id="fileLabel" maxlength="60" placeholder="如 获奖通知、2028 年续证"></label>
+ <p class="tip">添加后可在「当前版本」选择续证文件，核对日期与编号。初始原件会保留。</p>
+ <div class="start">${act('attachGallery','从相册选择','image','','primary')}<div class="startMore pdfSources">${act('attachPhoto','拍照','camera','','secondary')}${act('attachPdf','选 PDF','file','','secondary')}${act('attachPick','系统文件','','','secondary')}</div></div>`);
+}
+function availableInPack(x){return !!x&&!x.archived&&!nonPublic(x);}
+function packCount(p){
+ const n=p.ids.filter(id=>availableInPack(byId(id))).length;
+ return n===p.ids.length?n+' 份档案':n+' 份可用，共 '+p.ids.length+' 份';
+}
+function packMenu(){
+ sheet('我的材料包',`<p>把常用的奖状、学历和资格证书组成一组。导出时可以重新排序和遮挡信息。</p>
+ ${packs.length?packs.map(p=>`<button class="option" data-do="openPack" data-key="${p.id}"><span class="square">${icon('folder')}</span><span class="sub"><b>${esc(p.name)}</b><small>${packCount(p)}</small></span>${icon('right',17)}</button>`).join(''):'<div class="emptybag">'+icon('folder',32)+'<b>准备第一份材料包</b><small>例如毕业求职、升学申请或个人荣誉集</small></div>'}
+ <div class="spaced">${act('newPack','新建材料包','add','','primary')}</div>`);
+}
+function bundleEditor(p,ids){
+ packEdit={unavailable:0,id:p?p.id:'',name:p?p.name:'',ids:ids?ids.slice():p?p.ids.slice():[]};
+ editBundle();
+}
+function editBundle(){
+ let p=packEdit;
+ const usable=ordered(items.filter(availableInPack)),valid=new Set(usable.map(x=>x.id));
+ p.unavailable+=p.ids.filter(id=>!valid.has(id)).length;
+ const notFound=p.unavailable;
+ p.ids=p.ids.filter(id=>valid.has(id));
+ sheet(p.id?'编辑材料包':'新建材料包',`<label class="field">名称<input id="packName" maxlength="40" value="${esc(p.name)}" placeholder="如 毕业求职材料"></label>
+ ${notFound?`<div class="warning">有 ${notFound} 份档案暂不可用，导出时会跳过。保存前可确认是否移除这些关联。</div>`:''}
+ <div class="subhead"><h2>已选 ${p.ids.length} 份</h2><small>按此顺序导出</small></div>
+ <div class="lineup">${orderList(p.ids,true)||'<small>从下方选择档案</small>'}</div>
+ <div class="subhead"><h2>可添加的档案</h2></div><div class="available">${usable.filter(x=>!p.ids.includes(x.id)).map(x=>act('packAdd',x.name,'add',x.id,'choice')).join('')||'<small>暂无其他已校对的奖状和证书</small>'}</div>
+ <div class="actions">${act('packSave','保存组合','check','','secondary')}${act('packUse','导出材料','save','','primary')}</div>
+ ${p.id?act('packDelete','删除这个组合','','','remove'):''}`);
+ $('#packName').oninput=e=>p.name=e.target.value;
+}
+function orderList(ids,remove){
+ return ids.map((id,j)=>`<div class="orderrow"><i>${j+1}</i><span>${esc(byId(id).name)}</span>
+ <button data-do="moveUp" data-key="${j}" ${j===0?'disabled':''} aria-label="上移">${icon('down',17)}</button>
+ <button data-do="moveDown" data-key="${j}" ${j===ids.length-1?'disabled':''} aria-label="下移">${icon('down',17)}</button>
+ ${remove?`<button data-do="packRemove" data-key="${j}" aria-label="从组合移除">${icon('close',17)}</button>`:''}</div>`).join('');
+}
+function reorder(index,offset){
+ let target=index+offset,ids=packet?packet.ids:packEdit.ids;
+ if(target<0||target>=ids.length)return;
+ [ids[index],ids[target]]=[ids[target],ids[index]];
+ if(packet){$('.lineup').innerHTML=orderList(ids,false);return;}
+ const s=$('.sheet').scrollTop;editBundle();$('.sheet').scrollTop=s;
+}
+function material(ids,privateCopy=false){
+ if(!ids.length)return toast('请先勾选奖状或证书');
+ if(!privateCopy&&ids.some(k=>!byId(k)||nonPublic(byId(k))))return toast('请只选择已校对的奖状或证书');
+ packet={ids:ids.slice(),privateCopy,back:privateCopy&&showBack,marks:{},mode:privateCopy?'pdf':'table',watermark:prefs.watermark||'',limit:0};
+ exportSetup();
+}
+function exportSetup(){
+ const p=packet;
+ const personal=p.privateCopy;
+ const opt=(key,text)=>`<option value="${key}" ${p.mode===key?'selected':''}>${text}</option>`;
+ sheet(personal?'制作证件副本':'整理与导出',`
+ ${personal?`<p>仅处理当前${p.back?'背面':'正面'}。可加水印、遮挡信息后导出图片版 PDF。</p>`:
+ `<div class="subhead"><h2>已选 ${p.ids.length} 份</h2>${p.ids.every(id=>availableInPack(byId(id)))?act('saveCombination','另存为材料包','folder'):'<small>取消归档后可加入材料包</small>'}</div><div class="lineup">${orderList(p.ids,false)}</div>`}
+ ${personal?'':preflight(p.ids)}
+ <label class="field" ${personal?'hidden':''}>文件格式<select id="mode">
+ ${opt('table','Word · 汇总表')+opt('xlsx','Excel · 证书台账')+opt('proof','Word · 逐份证明材料')+opt('text','Word · 简历文字')+opt('pdf','PDF · 合并全部页面')+opt('zip','ZIP · 按档案分组的 JPG 图片')}</select></label>
+ <div id="opt">
+ <label class="check"><input id="includeHolder" type="checkbox" ${p.holder?'checked':''}>包含持有人姓名</label>
+ <label class="check"><input id="includeNumber" type="checkbox" ${p.number?'checked':''}>包含编号</label>
+ <label class="check" id="placeBox" hidden><input type="checkbox" id="includePlace" ${p.location?'checked':''}>包含纸质原件位置</label>
+ <label class="check" id="includeImageBox" hidden><input id="includeImage" type="checkbox" ${p.image?'checked':''}>附上图片（PDF 取首页）</label></div>
+ <label class="check" id="indexBox" hidden><input type="checkbox" id="addIndex" ${p.index?'checked':''}>生成材料目录和页码</label>
+ <section id="imageOptions" hidden>
+ <label class="field" id="sizeField">文件大小上限<select id="limit">${[0,2,5].map(n=>`<option value="${n}" ${n===p.limit?'selected':''}>${n?n+' MB · 自动压缩':'不限 · 优先清晰度'}</option>`).join('')}</select></label>
+ <label class="field">用途水印<small>选填，应用于每张图片</small><input maxlength="40" autocomplete="off" id="watermark" placeholder="如 仅供本次申请使用" value="${esc(p.watermark)}"></label>
+ <div class="warning" id="imageWarning">取消勾选姓名和编号只影响 Word 文字。请在下步逐页框选图片中需要遮挡的信息。</div></section>
+ <p id="formatNote"></p>
+ ${act('saveDoc','选择保存位置','save','','primary')}`);
+ function update(){
+  const mode=$('#mode').value,pages=mode==='pdf'||mode==='zip',withPic=pages||(mode==='proof'&&$('#includeImage').checked);
+  $('#placeBox').hidden=mode!=='xlsx';$('#indexBox').hidden=personal||mode!=='pdf';
+  $('#opt').hidden=pages;$('#includeImageBox').hidden=mode!=='proof';$('#imageOptions').hidden=$('#imageWarning').hidden=!withPic;$('#sizeField').hidden=!pages;
+  if(pages)$('#imageWarning').textContent='副本会保留所有可见信息。下一步可在图片上拖动框选需要遮挡的区域。';
+  else $('#imageWarning').textContent='取消勾选姓名和编号只影响 Word 文字。请在下步单独遮挡图片内容。';
+  $('#formatNote').textContent=pages?'导出副本未加密，不含源文件的电子签名。原件保持不变。':'导出文件未加密，默认不含备注和识别原文。请核对名称、单位等文字。';
+  $('[data-do=saveDoc]').textContent=withPic?'逐页预览与遮挡':'选择保存位置';
+ }
+ $('#mode').onchange=$('#includeImage').onchange=update;update();
+}
+let waitingForDocument=false;
+function writeDocument(p){
+ if(waitingForDocument||!busy.hidden)return;
+ const options=exportData(p);
+ waitingForDocument=true;
+ send('doc',options,'正在选择保存位置…');
+}
+function saveDoc(){
+ const p=packet;
+ if($('#acknowledge')&&!$('#acknowledge').checked){$('#acknowledge').scrollIntoView({block:'center'});return toast('请先核对材料检查中的重要提示');}
+ p.mode=$('#mode').value;
+ p.index=p.mode==='pdf'&&!p.privateCopy&&$('#addIndex').checked;
+ p.location=p.mode==='xlsx'&&$('#includePlace').checked;
+ p.holder=$('#includeHolder').checked;p.number=$('#includeNumber').checked;
+ p.image=p.mode==='proof'&&$('#includeImage').checked;
+ p.watermark=fieldValue('watermark');p.limit=p.mode==='pdf'||p.mode==='zip'?Number(fieldValue('limit')):0;
+ if(!p.image&&!['pdf','zip'].includes(p.mode)){
+  writeDocument(p);return;
+ }
+ p.tooMany=false;p.pages=[];
+ if(p.index)for(let j=0;j<Math.ceil(p.ids.length/16);j++)p.pages.push({key:'toc-'+j,item:0,page:j});
+ p.ids.forEach((id,item)=>{
+  const row=byId(id),side=p.back?row.back:row;
+  const count=p.image?1:side.pages||1;
+  if(count>2000)return p.tooMany=true;
+  for(let i=0;i<count;i++)p.pages.push({key:(side.displayId||side.id)+'-'+i,item:item+(p.index?1:0),page:i});
+ });
+ if(p.tooMany||p.pages.length>2000)return toast('请分批导出，每批最多 2000 页');
+ p.seen=new Set();p.current=0;previewSheet();
+}
+function exportData(p){
+ const {ids,mode,number,holder,image,privateCopy,back,limit,watermark,marks}=p;
+ return {ids,mode,number,holder,image,privateCopy,back,limit,watermark,marks,index:p.index,location:p.location,sources:ids.map(id=>byId(id).displayId||id),checked:!!p.seen&&p.seen.size===p.pages.length};
+}
+function previewSheet(){
+ sheet('预览与遮挡',`<div class="turnpage"><button class="iconbtn" data-do="pagePrev" aria-label="上一页">${icon('left')}</button><span id="proofTitle"></span><button class="iconbtn" data-do="pageNext" aria-label="下一页">${icon('right')}</button></div>
+ <div class="proofbox"><div id="surface"><img id="rendered" alt="本页导出效果" draggable="false"><i id="rubber" hidden></i></div><em id="renderStatus">正在生成预览…</em></div>
+ <div class="tools">${act('undoBox','撤销一处','restore')}${act('clearBoxes','清空本页','trash')}<span id="pageBytes"></span></div>
+ <p id="verified"></p>
+ <div class="actions">${act('changeOpts','调整设置','','','secondary')}${act('confirmPage','下一页','check','','primary')}</div>`);
+ $('.sheet').style.animation='none';
+ const el=$('#surface'),img=$('#rendered'),box=$('#rubber');let start=null;
+ function pt(e){
+  let r=img.getBoundingClientRect();
+  let norm=a=>Math.max(0,Math.min(10000,Math.round(a*10000)));
+  return [norm((e.clientX-r.left)/r.width),norm((e.clientY-r.top)/r.height)];
+ }
+ function rect(e){
+  const [x,y]=pt(e),[a,b]=start;return [Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];
+ }
+ el.onpointerdown=e=>{
+  if(!pageReady||drawing)return;
+  start=pt(e);drawing=true;el.setPointerCapture(e.pointerId);box.hidden=true;
+ };
+ el.onpointermove=e=>{
+  if(!start)return;
+  const [x,y,u,v]=rect(e);
+  box.style.cssText=`left:${x/100}%;top:${y/100}%;width:${(u-x)/100}%;height:${(v-y)/100}%`;box.hidden=false;
+ };
+ el.onpointercancel=()=>{box.hidden=true;start=null;drawing=false;};
+ el.onpointerup=e=>{
+  if(!start)return;
+  let m=rect(e);el.onpointercancel();
+  if(m[2]-m[0]<30||m[3]-m[1]<30)return toast('请拖出一个稍大的框');
+  const p=packet,key=p.pages[p.current].key;
+  (p.marks[key]||(p.marks[key]=[])).push(m);
+  requestPage(p.current);
+ };
+ requestPage(0);
+}
+function requestPage(i){
+ const p=packet;
+ if(i<0||i>=p.pages.length||opening)return;
+ p.current=i;pageReady=false;opening=true;const active=p.pages[i];
+ p.seen.delete(active.key);
+ $('#proofTitle').textContent='第 '+(i+1)+' / '+p.pages.length+' 页';
+ $('#rendered').style.visibility='hidden';$('#renderStatus').hidden=false;$('#renderStatus').textContent='正在生成预览…';
+ $('#pageBytes').textContent='';refreshProof();
+ send('previewPage',Object.assign(exportData(p),{request:++requestId,item:active.item,page:active.page}));
+}
+function refreshProof(){
+ const p=packet;
+ const marks=p.marks[p.pages[p.current].key]||[];
+ $('[data-do=undoBox]').disabled=$('[data-do=clearBoxes]').disabled=!pageReady||marks.length===0;
+ $('[data-do=pagePrev]').disabled=opening||p.current===0;
+ $('[data-do=pageNext]').disabled=opening||p.current===p.pages.length-1;
+ $('[data-do=changeOpts]').disabled=opening;
+ const all=p.seen.size===p.pages.length;
+ $('#verified').textContent=`已预览 ${p.seen.size}/${p.pages.length} 页。拖动框选隐私信息，黑块将直接写入副本。请逐页核对。`;
+ const next=$('[data-do=confirmPage]');
+ next.textContent=all?'确认导出':pageReady?'继续预览':'重新加载';
+ next.disabled=opening;
+}
+function showPreview(data){
+ if(data.request!==requestId)return;
+ if(!packet||!$('#rendered')){opening=false;return;}
+ const img=$('#rendered');
+ img.onload=()=>{
+  if(!packet||!$('#rendered')||img!==$('#rendered'))return;
+  opening=false;pageReady=true;packet.seen.add(packet.pages[packet.current].key);
+  $('#renderStatus').hidden=true;
+  $('#surface').style.width=(41*img.naturalWidth/img.naturalHeight)+'vh';
+  img.style.width='100%';img.style.visibility='visible';img.hidden=false;
+  $('#pageBytes').textContent=Math.ceil(data.bytes/1024)+' KB';refreshProof();
+ };
+ img.onerror=()=>{if(packet&&img===$('#rendered'))failedPreview('未能显示本页，请重试');};
+ img.src='proof/'+data.token;
+}
+function failedPreview(msg){
+ opening=false;pageReady=false;if(!$('#renderStatus'))return;
+ $('#renderStatus').textContent=msg;refreshProof();
+}
+function extraEvent(event,d){
+ if(waitingForDocument&&['done','cancel','error'].includes(event)){
+  waitingForDocument=false;
+  busy.hidden=true;
+  if(event==='done')dismiss();
+  if(event==='cancel'){toast('已取消保存，当前设置仍保留');return true;}
+ }
+ if(event==='pauseDraft'||event==='resumeDraft'){
+  syncDraft(event==='resumeDraft');return true;
+ }
+ if(event==='drafted'||event==='draftError'){
+  if(page!=='edit'||!editing||editing.id!==d.id||!waitingDraft||waitingDraft!==d.seq)return true;
+  waitingDraft=0;
+  const matches=JSON.stringify(readForm())===lastDraft;
+  if(event==='draftError')lastDraft='';
+  if(matches)draftHint(event==='drafted'?'草稿已保存到本机':'草稿未保存，请检查存储空间后重试');
+  return true;
+ }
+ if(event==='saved')saveInFlight=false;
+ if(event==='error'&&page==='edit'&&saveInFlight){
+  saveInFlight=false;busy.hidden=true;syncDraft(true);
+ }
+ if(event==='pageReady'||event==='pageFailed'){
+  if(packet&&opening&&$('#rendered')&&d.request===requestId){
+   if(event==='pageReady')showPreview(d);
+   else failedPreview(d.message||'预览未完成，请重试');
+  }
+  return true;
+ }
+ if(event==='recovery'){busy.hidden=true;recoverySheet(d);return true;}
+ if(event==='register'){busy.hidden=true;edit(d,true);return true;}
+ if(!['packs','health','abandoned','kept'].includes(event))return false;
+ busy.hidden=true;items=d.items;
+ if(event==='kept'||event==='abandoned'){
+  if(isNew)home();else if(current()&&!current().review)detail(selected);else returnTo();
+ }else{
+  if(page==='me')me();else if(page==='home')home(window.scrollY);
+  if(event==='packs')packMenu();
+ }
+ toast(d.message);return true;
+}
+function extraAction(a,k,id){
+ if(lifeAction(a,k,id))return;
+ switch(a){
+ case 'keep':clearTimeout(draftTimer);dismiss();send('keep',readForm(),'正在保存草稿…');break;
+ case 'suggestName':{
+  const x=readForm(),topic=x.project||x.title||x.subtype||typeNames[x.kind];
+  const suffix=[x.level,x.prize,x.grade].filter(f=>f&&!topic.includes(f)).join('');
+  const value=list([x.date,topic,suffix],'_').slice(0,120);
+  if(value!==x.name){
+   sheet('使用建议名称？','<p>'+esc(value)+'</p><div class="actions">'+act('dismiss','保留原名','','','secondary')+act('useName','使用此名称','check',value,'primary')+'</div>');
+  }else toast('当前已是建议名称');
+  break;
+ }
+ case 'useName':dismiss();$('#name').value=k;scheduleDraft();break;
+ case 'register':dismiss();send('register',{},'正在新建…');break;
+ case 'growth':growthStage=k;stats();break;
+ case 'applyRestore':{
+  const accept=selectedChanges();
+  const repair=!!($('#repairFiles')&&$('#repairFiles').checked);checking=false;dismiss();send('applyRestore',{accept,repair},'正在恢复已选择的档案…');break;
+ }
+ case 'moreFile':newFile();break;
+ case 'attachPdf':case 'attachGallery':case 'attachPick':case 'attachPhoto':{
+  let attach=fieldValue('fileLabel'),revision=fieldValue('fileRole')==='revision';
+  if(!attach)return toast('请填写文件名称');
+  if(a==='attachPdf'){pdfBrowser.open({back:id,attach,revision});break;}
+  if(a==='attachGallery'){albumPicker.open({back:id,attach,revision});break;}
+  dismiss();send(a==='attachPhoto'?'photo':'pick',{back:id,attach,revision});break;
+ }
+ case 'openFile':{
+  const file=current().extras.find(f=>f.id===k);
+  zoom(Object.assign({name:file.label},file));break;
+ }
+ case 'fileMenu':sheet('附件管理',`<p>导出的原文件不加密，可能含有个人信息。</p>${act('saveFile','导出完整附件','save',k,'secondary')}${act('deleteFile','移除这个文件','trash',k,'remove')}`);break;
+ case 'saveFile':dismiss();send('export',{id,file:k});break;
+ case 'deleteFile':sheet('永久移除附件？',`<p>该附件不会进入回收站。原档案和其他文件保留。</p><div class="actions">${act('dismiss','取消','','','secondary')}${act('confirmDeleteFile','移除','trash',k,'danger')}</div>`);break;
+ case 'confirmDeleteFile':dismiss();send('removeFile',{id,file:k},'正在移除附件…');break;
+ case 'packs':packMenu();break;
+ case 'newPack':bundleEditor(null);break;
+ case 'openPack':bundleEditor(packs.find(x=>x.id===k));break;
+ case 'saveCombination':{const ids=packet.ids;dismiss();bundleEditor(null,ids);break;}
+ case 'packAdd':case 'packRemove':{
+  const s=$('.sheet').scrollTop;
+  if(a==='packAdd')packEdit.ids.push(k);else packEdit.ids.splice(Number(k),1);
+  editBundle();$('.sheet').scrollTop=s;break;
+ }
+ case 'moveUp':case 'moveDown':reorder(Number(k),a==='moveUp'?-1:1);break;
+ case 'editPackAgain':editBundle();break;
+ case 'packSave':case 'confirmPackSave':{
+  if(!packEdit.name.trim())return toast('给材料包起个名字');
+  if(!packEdit.ids.length)return toast('请至少添加一份档案');
+  if(a==='packSave'&&packEdit.unavailable){
+   sheet('确认更新材料包？',`<p>保存后，将从这个组合移除 ${packEdit.unavailable} 份暂不可用的档案，只保留当前列出的 ${packEdit.ids.length} 份。原档案不会被删除。只想导出可用材料时，可返回编辑并点「导出材料」。</p><div class="actions">${act('editPackAgain','返回编辑','','','secondary')}${act('confirmPackSave','移除并保存','','','primary')}</div>`);
+   break;
+  }
+  const {id:packId,name,ids}=packEdit;
+  dismiss();send('pack',{id:packId,name,ids},'正在保存材料包…');break;
+ }
+ case 'packUse':material(packEdit.ids);break;
+ case 'packDelete':confirmAction('删除材料包？','只删除组合，所有档案仍会保留。','deletePack','删除');break;
+ case 'deletePack':dismiss();send('dropPack',{id:packEdit.id},'正在移除材料包…');break;
+ case 'privateCopy':material([id],true);break;
+ case 'pagePrev':case 'pageNext':requestPage(packet.current+(a==='pageNext'?1:-1));break;
+ case 'undoBox':case 'clearBoxes':{
+  let key=packet.pages[packet.current].key;
+  if(a==='undoBox')packet.marks[key].pop();else packet.marks[key]=[];
+  requestPage(packet.current);break;
+ }
+ case 'changeOpts':direct('releaseProof');exportSetup();break;
+ case 'confirmPage':{
+  if(!pageReady)return requestPage(packet.current);
+  const i=packet.pages.findIndex(x=>!packet.seen.has(x.key));
+  if(i!==-1)return requestPage(i);
+  writeDocument(packet);break;
+ }
+ }
+}
+
+
+const pdfPicker=(()=>{
+ let state=null;
+ function close(){
+  if(!state)return;
+  const token=state.token;state=null;
+  direct('pdfClose',{token});
+ }
+ function update(){
+  const n=state.selected.size;
+  const submit=$('[data-do="pdfSubmit"]');
+  submit.disabled=n===0;submit.textContent=n?'导入 '+n+' 份 PDF':'请选择 PDF';
+  const count=state.visible.filter(x=>state.selected.has(x.id)).length;
+  const shown=state.visible.filter(x=>!x.blocked).length;
+  $('#pdfSummary').textContent=(state.query?'找到 '+state.visible.length+' 份':'共 '+state.files.length+' 份')+' · 已选 '+n+' 份';
+  const toggle=$('[data-do="pdfAll"]');
+  toggle.hidden=state.files.length<2||shown===0;
+  toggle.textContent=(count===shown?'取消全选':'全选')+(state.query?'当前结果':'');
+  for(const c of document.querySelectorAll('#pdfList input'))c.checked=state.selected.has(Number(c.value));
+ }
+ const fileSize=n=>n<0?'大小未知':n<1048576?Math.max(1,Math.ceil(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
+ function render(){
+  const s=state;
+  const q=s.query.trim().toLowerCase();
+  s.visible=s.files.filter(x=>x.name.toLowerCase().includes(q));
+  const list=elList();
+  list.innerHTML=s.visible.map(x=>{
+   const hint=x.blocked?(x.size===0?'空文件':'超过 80 MB'):fileSize(x.size);
+   const image=x.blocked?`<span class="pdfUnavailable">${icon('file',28)}</span>`:
+     `<button class="pdfCover" data-do="pdfZoom" data-key="${x.id}" aria-label="查看 ${esc(x.name)} 首页">
+       <img src="pdfview/${s.token}/${x.id}/small" alt="PDF 首页" loading="lazy">
+       <i>${icon('zoom',13)}</i></button>`;
+   return `<div class="pdfRow${x.blocked?' unavailable':''}">${image}
+    <label><span><b>${esc(x.name)}</b><small>${hint}</small></span>
+    <input type="checkbox" value="${x.id}" ${x.blocked?'disabled':''}></label></div>`;
+  }).join('')||'<p class="pdfNone">未找到匹配的文件。试试其他文件名。</p>';
+  list.scrollTop=0;update();
+ }
+ function elList(){return $('#pdfList');}
+ function show(d){
+  const prev=state&&state.token===d.token?state:null;
+  const selected=prev?prev.selected:new Set();
+  for(const x of d.files)if(!x.blocked&&(!prev||x.id>=prev.files.length))selected.add(x.id);
+  state={...d,selected,query:'',pending:false};
+  const one=d.files.length===1;
+  sheet('核对 PDF',`<div class="pdfCheck${one?' onePdf':''}">
+   ${d.files.length>3?`<label class="pdfFind">${icon('search',18)}<input id="pdfSearch" type="search" placeholder="在已选文件中搜索名称" aria-label="搜索 PDF 文件名"></label>`:''}
+   <div class="pdfInfo"><span id="pdfSummary" role="status"></span>${act('pdfAll','全选')}</div>
+   <div id="pdfList"></div>
+   <div class="pdfHelp">${icon('lock',14)}点缩略图预览首页，确认导入后才会收录</div>
+   <div class="pdfActions">${d.single?'':act('pdfMore','系统补选','add','','secondary')}${act('pdfSubmit','导入','','','primary')}</div>
+  </div>`);
+  $('.sheet').classList.add('pdfPanel');
+  elList().addEventListener('error',e=>{
+   if(e.target.tagName!=='IMG')return;
+   const btn=e.target.parentElement;
+   btn.innerHTML='<small>无预览</small>';
+   btn.title='文件来源不支持预览或 PDF 受保护，可尝试直接导入';
+   btn.setAttribute('aria-label',btn.title);
+  },true);
+  elList().onchange=e=>{
+   if(e.target.type!=='checkbox')return;
+   const id=Number(e.target.value);
+   if(e.target.checked)selected.add(id);else selected.delete(id);
+   update();
+  };
+  const search=$('#pdfSearch');
+  if(search)search.oninput=()=>{state.query=search.value;render();};
+  render();
+  if(prev){
+   if(prev.files.length===d.files.length)toast('这些 PDF 已在列表中');
+   else{elList().scrollTop=elList().scrollHeight;toast('新增 '+(d.files.length-prev.files.length)+' 份 PDF');}
+  }
+ }
+ function receive(event,d){
+  if(event==='pdfReview'){busy.hidden=true;show(d);return true;}
+  if(state&&state.pending){
+   if(['draft','batch','side'].includes(event))dismiss();
+   else if(event==='error'||event==='cancel')state.pending=false;
+  }
+  return false;
+ }
+ function action(a,key){
+  if(!state||state.pending)return;
+  if(a==='pdfZoom'){
+   const x=state.files.find(t=>t.id===Number(key));if(!x||x.blocked)return;
+   const src='pdfview/'+state.token+'/'+x.id+'/large';
+   zoom({name:x.name,pages:1},{url:()=>src,change:()=>{},document:true});
+  }else if(a==='pdfMore'){
+   send('pdfMore',{token:state.token},'正在打开文件选择器…');
+  }else if(a==='pdfAll'){
+   const visible=state.visible.filter(x=>!x.blocked);
+   const clear=visible.every(x=>state.selected.has(x.id));
+   visible.forEach(x=>clear?state.selected.delete(x.id):state.selected.add(x.id));
+   update();
+  }else if(a==='pdfSubmit'&&state.selected.size){
+   state.pending=true;
+   send('pdfImport',{token:state.token,ids:state.files.filter(x=>state.selected.has(x.id)).map(x=>x.id)},'正在收录 PDF…');
+  }
+ }
+ return {action,receive,close};
+})();
+
+const pdfBrowser=(()=>{
+ let s=null,seq=0;
+ const el=id=>document.getElementById(id);
+ const actions=(a,title,ic,cls='link')=>act('shelf'+a,title,ic,'',cls);
+ const control=(id,label)=>`<label class="shelfSelect"><span></span>${icon('down',14)}<select id="${id}" aria-label="${label}"></select></label>`;
+ const systems=()=>actions('System','系统选文件','file','secondary');
+ const add=()=>actions('Add','添加文件夹','add','primary');
+ function open(context){
+  if(s)return;
+  dismiss();
+  const root=document.createElement('section');
+  root.id='pdfBrowser';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','选择 PDF');
+  s={root,context,single:!!(context.back||context.privateImport),group:'',order:'new',query:'',cols:'3',only:false,
+    selected:new Set(),folders:[],files:[],byRef:new Map(),visible:[],loaded:0,token:'',ready:false,seq:0};
+  root.innerHTML=`<div class="shelfTop"><button data-do="shelfBack" class="iconbtn" aria-label="返回">${icon('back',22)}</button>
+   <h2>选择 PDF</h2><button data-do="shelfReload" class="iconbtn" aria-label="刷新文件夹">${icon('restore',19)}</button>
+   <button data-do="shelfManage" id="shelfManage" hidden>${icon('folder',17)}管理</button></div>
+   <div id="shelfTools" hidden>
+    <div class="shelfBar"><label class="pdfFind">${icon('search',18)}<input type="search" placeholder="搜索文件名或文件夹" id="shelfQuery" aria-label="搜索文件名或文件夹"></label>${control('shelfLayout','显示方式')}</div>
+    <div class="shelfFilters">${control('shelfGroup','文件夹')}${control('shelfOrder','排序方式')}<button id="shelfChosen" data-do="shelfSelected">已选 0</button></div>
+    <div class="shelfNotice" id="shelfWarning" hidden>部分位置读取不完整，请刷新或在「管理」中检查授权。</div>
+   </div>
+   <div id="shelfEmpty"></div>
+   <div id="shelfWindow" hidden><div id="shelfTiles"></div></div>
+   <div id="shelfBottom" hidden><div class="shelfCaption"><span id="shelfTotal"></span><span>点按勾选 · 长按看首页</span></div>
+    <div class="shelfActions">${systems()}${actions('Import','导入 PDF','','primary')}</div></div>`;
+  document.body.appendChild(root);document.body.style.overflow='hidden';
+  screenEl.setAttribute('inert','');screenEl.setAttribute('aria-hidden','true');
+  layout();
+  select('shelfOrder',[['new','最近修改'],['name','文件名称'],['old','最早修改']],s.order);
+  el('shelfQuery').oninput=e=>{s.query=e.target.value;render();};
+  root.onchange=e=>{
+   const k=e.target.id;if(!['shelfLayout','shelfOrder','shelfGroup'].includes(k))return;
+   const value=e.target.value;
+   e.target.parentNode.querySelector('span').textContent=e.target.options[e.target.selectedIndex].textContent;
+   if(k==='shelfLayout'){s.cols=value;direct('pdfLayout',{columns:Number(value)});}
+   if(k==='shelfOrder')s.order=value;
+   if(k==='shelfGroup'){s.group=value;s.only=false;}
+   render();
+  };
+  const area=el('shelfWindow');
+  area.onscroll=()=>{stopHold();if(area.scrollHeight-area.scrollTop<area.clientHeight+550)more();};
+  area.addEventListener('error',e=>{
+   if(e.target.tagName!=='IMG')return;
+   e.target.hidden=true;e.target.parentNode.classList.add('noCover');
+  },true);
+  area.oncontextmenu=e=>e.preventDefault();
+  area.onpointerdown=e=>{
+   stopHold();s.skip=null;
+   const tile=e.target.closest('.shelfTile');if(!tile||!e.isPrimary)return;
+   s.hold={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+    if(!s||!tile.isConnected)return;
+    s.skip=tile.dataset.ref;preview(s.skip);stopHold();
+   },440)};
+  };
+  area.onpointermove=e=>{if(s&&s.hold&&Math.hypot(e.clientX-s.hold.x,e.clientY-s.hold.y)>8)stopHold();};
+  area.onpointerup=area.onpointercancel=area.onpointerleave=stopHold;
+  load();
+ }
+ function layout(){select('shelfLayout',[['3','3 列'],['4','4 列'],['5','5 列'],['1','列表']],s.cols);}
+ function stopHold(){if(s&&s.hold){clearTimeout(s.hold.timer);s.hold=null;}}
+ function select(id,options,value){
+  const elem=el(id);
+  elem.innerHTML=options.map(([v,k])=>`<option value="${esc(v)}">${esc(k)}</option>`).join('');
+  elem.value=value;
+  elem.parentNode.querySelector('span').textContent=elem.options[elem.selectedIndex<0?0:elem.selectedIndex].textContent;
+ }
+ function note(title,text,buttons='',ic='folder'){
+  el('shelfEmpty').innerHTML=`<div><div class="shelfIcon">${icon(ic,37)}</div><h2>${title}</h2><p>${text}</p>${buttons}</div>`;
+  el('shelfEmpty').hidden=false;el('shelfWindow').hidden=true;
+ }
+ function load(){
+  if(!s)return;
+  if(viewer)viewer.close();
+  stopHold();
+  s.seq=++seq;s.token='';s.files=[];s.byRef.clear();s.ready=false;s.asleep=false;
+  s.before=el('shelfWindow').scrollTop;
+  el('shelfTiles').innerHTML='';el('shelfBottom').hidden=el('shelfTools').hidden=el('shelfManage').hidden=true;
+  note('正在查找 PDF…','只查看你授权的文件夹及其子文件夹。',systems());
+  direct('pdfBrowse',{seq:s.seq});
+ }
+ function index(d){
+  if(d.seq!==s.seq)return;
+  if(d.folders){
+   s.token=d.token;s.folders=d.folders;
+   if(!s.initialized&&[1,3,4,5].includes(d.columns)){s.cols=String(d.columns);layout();}
+   s.initialized=true;
+  }
+  if(s.token!==d.token)return;
+  for(const item of d.files){s.files.push(item);s.byRef.set(item.ref,item);}
+  if(!d.last)return;
+  const dirs=s.folders;
+  s.ready=true;
+  let lost=0;
+  for(const k of s.selected)if(!s.byRef.has(k)||s.byRef.get(k).blocked){s.selected.delete(k);lost++;}
+  if(lost)toast(lost+' 份已选文件已不可用');
+  if(!s.selected.size)s.only=false;
+  if(!dirs.length){
+   s.group='';s.query='';el('shelfQuery').value='';
+   note('从常用文件夹选择 PDF','首次添加文件夹时，在系统窗口确认读取权限。以后点「选择 PDF」，就能直接在这里看首页、搜索和多选。',
+    add()+systems()+'<small>如果无法选择整个「下载」目录，可添加里面的子文件夹，或用「系统选文件」临时导入。</small>');
+   return;
+  }
+  s.names=new Map(dirs.map(x=>[x.key,x.name]));
+  if(!s.names.has(s.group))s.group='';
+  select('shelfGroup',[['','全部文件夹'],...dirs.map(d=>[d.key,d.name])],s.group);
+  el('shelfWarning').hidden=!dirs.some(d=>d.incomplete);
+  el('shelfBottom').hidden=el('shelfTools').hidden=el('shelfManage').hidden=false;
+  render(s.before);
+ }
+ function render(y=0){
+  if(!s.ready||!s.folders.length)return;
+  stopHold();
+  const q=s.query.toLowerCase().trim();
+  const rows=s.files.filter(f=>{
+   if(s.only)return s.selected.has(f.ref);
+   if(s.group&&!f.groups.includes(s.group))return false;
+   return !q||[f.name,f.folder,...f.groups.map(k=>s.names.get(k))].join(' ').toLowerCase().includes(q);
+  });
+  rows.sort((a,b)=>(s.order==='new'?b.modified-a.modified:s.order==='old'?a.modified-b.modified:0)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
+  s.visible=rows;s.loaded=0;
+  const list=el('shelfTiles');
+  list.innerHTML='';list.dataset.cols=s.cols;
+  el('shelfGroup').disabled=el('shelfQuery').disabled=s.only;
+  el('shelfChosen').setAttribute('aria-pressed',String(s.only));
+  el('shelfWindow').hidden=!rows.length;el('shelfEmpty').hidden=!!rows.length;
+  if(!rows.length){
+   if(s.group||q)note('没找到匹配的 PDF','可以清除筛选条件，查看其他文件夹。',actions('Reset','查看全部','','secondary'),'search');
+   else note('还没找到 PDF','请确认已连接的文件夹里有 PDF，或在「管理」中检查读取权限。',add());
+  }
+  more(Math.max(60,Math.ceil(y/52)*5+60));el('shelfWindow').scrollTop=y;
+  update();
+ }
+ const size=n=>n<0?'大小未知':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
+ function more(limit=60){
+  if(!s||!s.ready||s.loaded>=s.visible.length)return;
+  const batch=s.visible.slice(s.loaded,s.loaded+limit);s.loaded+=batch.length;
+  const list=el('shelfTiles');
+  list.insertAdjacentHTML('beforeend',batch.map(x=>{
+   const mark=s.selected.has(x.ref);
+   const folder=[s.names.get(x.groups[0]),x.folder].filter(Boolean).join(' / ');
+   const info=x.blocked?(x.size===0?'空文件':'超过 80 MB'):size(x.size);
+   const meta=x.modified?new Date(x.modified).toLocaleDateString('zh-CN'):'';
+   const title=s.cols==='1'?x.name:(x.name.replace(/[.]pdf$/i,'')||x.name);
+   return `<div class="shelfTile${x.blocked?' unavailable':''}" data-ref="${x.ref}">
+    <button class="shelfFile" data-do="shelfToggle" data-key="${x.ref}" aria-label="${esc(x.name)}" aria-pressed="${mark}" ${x.blocked?'disabled':''}>
+     <span class="shelfCover">${x.blocked?icon('file',24):`<img alt="" src="pdffile/${s.token}/${x.id}/small" loading="lazy">`}<i>${icon('check',14)}</i></span>
+     <span class="shelfLabel"><b>${esc(title)}</b><small>${info}<em>${esc(meta)}</em></small><em>${esc(folder)}</em></span>
+    </button>
+    ${x.blocked?'':`<button class="shelfZoom" data-do="shelfZoom" data-key="${x.ref}" aria-label="预览 ${esc(x.name)} 首页">${icon('zoom',14)}</button>`}
+   </div>`;
+  }).join(''));
+ }
+ function update(){
+  const n=s.selected.size,submit=el('shelfBottom').querySelector('[data-do=shelfImport]');
+  submit.disabled=!n;submit.textContent=n?'导入 '+n+' 份':'导入 PDF';
+  el('shelfTotal').textContent=(s.only?'已选 ':'共 ')+s.visible.length+' 份';
+  el('shelfChosen').textContent=s.only?'返回全部':'已选 '+n;
+ }
+ function toggle(key){
+  const x=s.byRef.get(key);if(!x||x.blocked)return;
+  if(s.selected.has(key))s.selected.delete(key);
+  else{if(s.single)s.selected.clear();s.selected.add(key);}
+  if(s.only){if(!s.selected.size)s.only=false;render(el('shelfWindow').scrollTop);return;}
+  for(const b of el('shelfTiles').querySelectorAll('.shelfFile'))b.setAttribute('aria-pressed',String(s.selected.has(b.dataset.key)));
+  update();
+ }
+ function preview(key){
+  const file=s.byRef.get(key);if(!file||file.blocked||viewer)return;
+  const url='pdffile/'+s.token+'/'+file.id+'/large';
+  zoom({name:file.name,pages:1},{document:true,url:()=>url,change:(i,wrap)=>{
+   const foot=wrap.querySelector('.foot');
+   foot.innerHTML='<span>首页 · 双击放大</span><button class="photoChoose"></button>';
+   const btn=foot.querySelector('button');
+   const paint=()=>{const chosen=s.selected.has(key);btn.textContent=chosen?'已选中':'选中这份';btn.setAttribute('aria-pressed',String(chosen));};
+   btn.onclick=()=>{toggle(key);paint();};paint();
+  }});
+ }
+ function manage(){
+  sheet('管理 PDF 文件夹','<p>只读取已授权的文件夹及其子文件夹。移除授权不会删除原件或已收录的档案。</p>'+
+   s.folders.map(d=>`<div class="shelfDir">${icon('folder',19)}<span>${esc(d.name)}<small>${d.incomplete?'读取不完整，可移除后重新添加':s.files.filter(f=>f.groups.includes(d.key)).length+' 份 PDF'}</small></span>${act('shelfForget','移除','',d.key)}</div>`).join('')+
+   '<div class="shelfAdd">'+add()+'</div><div class="hint">首次添加需要到系统窗口确认。若无法添加整个「下载」目录，请选择子文件夹。</div>');
+ }
+ function close(restore=false){
+  if(!s)return;
+  const {root,context}=s;stopHold();root.remove();s=null;direct('pdfLeave');
+  screenEl.removeAttribute('inert');screenEl.removeAttribute('aria-hidden');document.body.style.overflow='';
+  if(restore&&context.attach){newFile();el('fileLabel').value=context.attach;el('fileRole').value=context.revision?'revision':'';}
+ }
+ function back(){
+  if(s.selected.size)confirmAction('退出 PDF 选择？','还有 '+s.selected.size+' 份未导入，退出会取消这次勾选。','shelfQuit','退出');
+  else close(true);
+ }
+ function system(){
+  s.external=true;send('pdfSystem',s.context,'正在打开系统选文件窗口…');
+ }
+ function action(a,k){
+  if(!s)return;
+  switch(a){
+   case 'shelfBack':back();break;
+   case 'shelfQuit':dismiss();close(true);break;
+   case 'shelfReload':load();break;
+   case 'shelfManage':manage();break;
+   case 'shelfAdd':
+    if(!overlay.hidden)dismiss();
+    s.external=true;send('pdfConnect',{},'正在打开系统授权窗口…');break;
+   case 'shelfForget':{
+    const folder=s.folders.find(f=>f.key===k);if(!folder)return;
+    sheet('移除文件夹授权？','<p>荣誉册将不再通过「'+esc(folder.name)+'」读取文件。手机里的文件和已收录档案都会保留。</p><div class="actions">'+act('dismiss','取消','','','secondary')+act('shelfRemove','移除授权','',k,'danger')+'</div>');break;
+   }
+   case 'shelfRemove':dismiss();send('pdfDisconnect',{key:k},'正在移除授权…');break;
+   case 'shelfSelected':if(!s.selected.size)return toast('还没有勾选 PDF');s.only=!s.only;render();break;
+   case 'shelfReset':s.query=s.group='';el('shelfQuery').value='';select('shelfGroup',[['','全部文件夹'],...s.folders.map(d=>[d.key,d.name])],'');render();break;
+   case 'shelfToggle':case 'shelfZoom':
+    if(s.skip===k){s.skip=null;return;}
+    if(a==='shelfZoom')preview(k);else toggle(k);break;
+   case 'shelfSystem':
+    if(s.selected.size)confirmAction('改用系统窗口？','选取其他文件后，本页的勾选会被替换。取消系统选取仍会保留勾选。','shelfSwitch','继续');
+    else system();break;
+   case 'shelfSwitch':dismiss();system();break;
+   case 'shelfImport':
+    if(!s.selected.size||!s.ready)return;
+    s.pending=true;send('pdfFolderImport',{...s.context,token:s.token,ids:[...s.selected].map(r=>s.byRef.get(r).id)},'正在收录 PDF…');break;
+  }
+ }
+ function receive(event,d){
+  if(event==='pdfFolderChange'){
+   busy.hidden=true;
+   if(s){s.external=false;s.asleep=false;if(d)load();}
+   if(d)toast(d);return true;
+  }
+  if(event==='pdfCatalog'){if(s)index(d);return true;}
+  if(event==='pdfFolderError'){
+   if(s&&s.seq===d)note('暂时无法读取文件夹','可以刷新重试，或用系统窗口单独选择文件。',actions('Reload','重新加载','','primary')+systems());
+   return true;
+  }
+  if(!s)return false;
+  if(event==='pdfReview'||(s.pending&&['draft','batch','side'].includes(event))){close();return false;}
+  if(event==='error'||event==='cancel'){s.pending=false;s.external=false;s.asleep=false;}
+  if(event==='pauseDraft')s.asleep=true;
+  if(event==='resumeDraft'&&s.asleep&&!s.external&&!s.pending&&busy.hidden){if(!overlay.hidden)dismiss();load();}
+  return false;
+ }
+ return {open,active:()=>!!s,action,back,receive};
+})();
