@@ -109,6 +109,17 @@ async function run(width){
   await p.evaluate(()=>{window.dropped='2';receive('pauseDraft',null);receive('resumeDraft',null);});
   await p.waitForFunction(()=>document.querySelector('[data-ga=import]').textContent==='导入 3 张照片');
   await wait();ok(await num()===5,'user preference');
+  await tile(12642).waitFor();
+  const top=await p.evaluate(()=>{
+    const area=document.getElementById('photoList');
+    area.scrollTop=area.clientWidth*4;
+    return area.scrollTop;
+  });
+  await p.waitForFunction(()=>actions.some(a=>a.a==='galleryRows'&&a.offset===0));
+  await p.waitForTimeout(250);
+  ok(await p.evaluate(y=>Math.abs(document.getElementById('photoList').scrollTop-y)<3,top),
+    'returning to the first photo block after resume keeps the requested row');
+  ok(await tile(232).isVisible(),'correct first-block thumbnails after a long scroll');
   await ga('files');ok(await p.locator('[data-do=galleryFiles]').isVisible(),'warn before abandoning');
   await back();await ga('import');
   ok(JSON.stringify((await imported()).ids)==='["6","32","12642"]','only authorized selections and order');

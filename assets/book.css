@@ -167,6 +167,8 @@ input[type=date]{min-height:48px;-webkit-appearance:none;appearance:none}
 .sides,.suggest{display:flex;gap:10px;align-items:center;justify-content:center;margin:0 0 12px}
 .scanline{display:flex;gap:7px;align-items:center;font-size:13px;margin:9px 0 4px;color:#75543e;background:#f2ebdf;border-radius:13px;padding:0 6px 0 10px}
 .scanline span{flex:1}.scanline button{flex:none;font-size:14px}.scanline select{max-width:80px;color:var(--wine);padding:8px 0}
+.scanline .jumpPage{display:flex;align-items:center;white-space:nowrap;color:var(--wine)}
+.jumpPage input{width:65px;margin:0 3px;padding:8px 2px;text-align:center;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font-size:15px}
 .suggest{margin:0;font-size:14px}
 label.field input.suggested{background:#fff7dc;border-color:#eccf97}
 .datewrap{position:relative}.datewrap>span{position:absolute;right:0;top:0;width:48px;height:48px;display:grid;place-items:center;color:var(--wine)}

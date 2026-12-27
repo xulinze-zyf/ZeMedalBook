@@ -13,7 +13,7 @@ body:
     attributes:
       label: 应用版本 / App version
       description: 见「我的 → 关于荣誉册」。
-      placeholder: "4.3.1"
+      placeholder: "4.3.2"
     validations:
       required: true
   - type: input

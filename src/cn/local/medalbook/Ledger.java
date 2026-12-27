@@ -15,7 +15,11 @@ final class Ledger{
         z.putNextEntry(new ZipEntry(name));z.write(text.getBytes(StandardCharsets.UTF_8));z.closeEntry();
     }
     private static String escape(String s){
-        return s.replaceAll("[\\p{Cntrl}\\uFFFE\\uFFFF]"," ").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
+        // Excel treats even inline string values such as “考试_x2026_秋季”
+        // as escaped characters. Quote only the leading underscore so
+        // literal codes, including _x005F_ itself, survive a round trip.
+        return s.replaceAll("[\\p{Cntrl}\\uFFFE\\uFFFF]"," ").replaceAll("_(?=x[0-9a-fA-F]{4}_)","_x005F_")
+            .replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
     }
     static void write(OutputStream stream,List<JSONObject> rows,JSONObject settings)throws Exception{
         if(rows.isEmpty())throw new IOException("请先选择档案");

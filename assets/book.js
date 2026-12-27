@@ -49,13 +49,16 @@ function send(action,payload={},msg){
  window.MedalBook.post(action,JSON.stringify(payload));
 }
 function thumb(x,large=false){
- return `<img src="thumb/${x.displayId||x.id}${x.fix?'?fix='+x.fix:''}" alt="${esc(x.name||'奖状预览')}" loading="${large?'eager':'lazy'}" style="transform:rotate(${(x.turn||0)*90}deg)"><span class="filepdf" ${x.ext==='pdf'?'':'hidden'}>PDF · ${x.pages} 页</span>`;
+ return `<img src="thumb/${x.displayId||x.id}${x.fix?'?fix='+x.fix:''}" alt="${esc(x.name||'档案预览')}" loading="${large?'eager':'lazy'}" style="transform:rotate(${(x.turn||0)*90}deg)"><span class="filepdf" ${x.ext==='pdf'?'':'hidden'}>PDF · ${x.pages} 页</span>`;
 }
 function fit(){
- document.querySelectorAll('.pic img').forEach(img=>{
+ // Measure before setting styles, so a long list needs a single layout pass.
+ const sizes=Array.from(document.querySelectorAll('.pic img'),img=>{
   const box=img.parentElement,rotated=/rotate\((90|270)deg/.test(img.style.transform);
-  img.style.width=(rotated?box.clientHeight:box.clientWidth)+'px';
-  img.style.height=(rotated?box.clientWidth:box.clientHeight)+'px';
+  return [img,rotated?box.clientHeight:box.clientWidth,rotated?box.clientWidth:box.clientHeight];
+ });
+ sizes.forEach(([img,w,h])=>{
+  img.style.width=w+'px';img.style.height=h+'px';
   img.style.left=img.style.top='auto';img.style.right=img.style.bottom='auto';
  });
  if(viewer)viewer.fit();
@@ -75,12 +78,16 @@ function confirmAction(title,desc,id,ok){
  sheet(title,`<p>${desc}</p><div class="actions"><button class="secondary" data-do="dismiss">取消</button><button class="danger" data-do="${id}">${ok}</button></div>`);
 }
 function zoom(extra,photos){
- const x=extra||(page==='edit'?editing:showBack&&current().back?current().back:current());
- let slide=page==='edit'?Number(fieldValue('whichPage','0')):0,scale=1,dx=0,dy=0,tap=0,base=null;
+ const source=extra||(page==='edit'?editing:current());
+ const reverse=!extra&&page==='detail'&&showBack&&source.back;
+ const x=reverse||source;
+ const privateView=!extra&&(personal(source)||source.writing&&source.writing.kind==='id');
+ const heading=privateView?(reverse?'证件背面':'证件正面'):(x.name||'档案预览');
+ let slide=page==='edit'&&editing===x?scanPage():0,scale=1,dx=0,dy=0,tap=0,base=null;
  document.body.style.overflow='hidden';
  const wrap=document.createElement('section');wrap.className='viewer';
- wrap.innerHTML=`<div class="top"><button class="iconbtn" data-do="closeZoom" aria-label="退出大图">${icon('close',24)}</button><span>${esc(x.name||'奖状预览')}</span><button class="iconbtn" data-do="zoomStep" aria-label="放大或还原">${icon('zoom',21)}</button></div>
- <div class="viewpic"><img alt="奖状大图"></div><div class="foot">${x.pages>1?`<button class="iconbtn" data-do="prev" aria-label="上一页">${icon('left')}</button><span id="counter"></span><button class="iconbtn" data-do="next" aria-label="下一页">${icon('right')}</button>`:'双击或双指缩放'}</div>`;
+ wrap.innerHTML=`<div class="top"><button class="iconbtn" data-do="closeZoom" aria-label="退出大图">${icon('close',24)}</button><span>${esc(heading)}</span><button class="iconbtn" data-do="zoomStep" aria-label="放大或还原">${icon('zoom',21)}</button></div>
+ <div class="viewpic"><img alt="${esc(heading)}大图"></div><div class="foot">${x.pages>1?`<button class="iconbtn" data-do="prev" aria-label="上一页">${icon('left')}</button><span id="counter"></span><button class="iconbtn" data-do="next" aria-label="下一页">${icon('right')}</button>`:'双击或双指缩放'}</div>`;
  document.body.appendChild(wrap);
  const area=wrap.querySelector('.viewpic'),img=area.querySelector('img');
  function draw(){
@@ -135,8 +142,8 @@ function zoom(extra,photos){
  viewer={fit:draw,step,move:n=>{slide=Math.max(0,Math.min(x.pages-1,slide+n));display();},close:()=>{
   wrap.remove();viewer=null;document.body.style.overflow=photos?'hidden':'';
   const picker=page==='edit'&&editing===x&&$('#whichPage');
-  if(picker&&slide<picker.options.length&&Number(picker.value)!==slide){
-   picker.value=String(slide);changeScanPage();
+  if(picker&&slide!==scanPage()){
+   setScanPage(picker,slide);changeScanPage();
   }
  }};
  display();
@@ -201,9 +208,13 @@ function act(action,label,ic='',key='',cls='link'){
 function starBtn(x){
  return `<button class="star" data-do="star" data-key="${x.id}" aria-label="${x.star?'取消收藏':'收藏'}"><span class="${x.star?'fav':''}">${icon('star',18,x.star?'#efb454':'none')}</span></button>`;
 }
+function reviewHint(x){
+ if(x.damaged)return '文件待检查';
+ return scanning.has(x.id)?'识别中':x.writing?'继续填写草稿':'打开核对内容';
+}
 function card(x){
  const hidden=nonPublic(x),on=chosen.has(x.id);
- const meta=x.damaged?'文件待检查':hidden?(x.review?(scanning.has(x.id)?'识别中':x.writing?'继续填写草稿':'打开核对内容'):x.trashed?'可恢复':(due(x)?dueText(x):x.textOnly?'仅登记信息':'原件已隐藏')):list([x.level||x.category||kindName(x),(x.date||'').slice(0,7).replace('-','.')]);
+ const meta=x.review?reviewHint(x):x.damaged?'文件待检查':hidden?(x.trashed?'可恢复':(due(x)?dueText(x):x.textOnly?'仅登记信息':'原件已隐藏')):list([x.level||x.category||kindName(x),(x.date||'').slice(0,7).replace('-','.')]);
  return `<article class="card ${on?'chosen':''}"><button class="open-card" data-do="${choosing?'toggle':'detail'}" data-key="${x.id}" ${choosing&&hidden?'disabled':''}>
  <div class="pic">${hidden?`<div class="shield">${icon(x.review?'scan':x.trashed?'restore':'id',34)}${icon('lock',14)}</div>`:thumb(x)}</div>
  <h3>${esc(displayName(x))}</h3><p>${esc(meta)}</p></button>
@@ -214,7 +225,8 @@ function home(scroll=0){
  clearTimeout(draftTimer);editing=null;selected='';reset();
  const all=active(),count=key=>all.filter(x=>matches(x,key)).length;
  const pending=count('review'),ending=all.filter(due);
- let body=titlebar('荣誉册',act('backupMenu',health.dirty?'待备份 '+health.dirty:'备份','archive','','backup'));
+ const pendingBackup=health.dirty?'待备份 '+health.dirty:items.some(x=>!x.trashed)&&(health.removed||health.packages)?'有改动待备份':'备份';
+ let body=titlebar('荣誉册',act('backupMenu',pendingBackup,'archive','','backup'));
  if(health.mirrorUnavailable)body+='<div class="home" style="padding-bottom:6px">'+act('backupMenu','本机目录副本未更新，请另存备份并检查空间','archive','','notice')+'</div>';
  if(health.damaged)body+='<div class="home" style="padding-bottom:6px">'+act('audit','有 '+health.damaged+' 个文件需要检查','restore','','notice')+'</div>';
  if(!all.length){
@@ -250,7 +262,7 @@ function rows(){
  const needle=query.toLowerCase().trim();
  return items.filter(x=>matches(x,filter)&&['schoolYear','gradeYear','term','stage','location'].every(k=>!extra[k]||x[k]===extra[k])&&(!extra.kind||x.kind===extra.kind)&&(!extra.cat||x.category===extra.cat)&&(!extra.level||x.level===extra.level)&&(!extra.prize||x.prize===extra.prize)&&
  (!extra.holder||x.holder===extra.holder)&&(!extra.year||(x.date||'').slice(0,4)===extra.year)&&(!extra.from||x.date&&x.date.padEnd(10,'9')>=extra.from)&&(!extra.to||x.date&&x.date<=extra.to)&&
- (!needle||[x.name,x.holder,x.number,x.category,x.issuer,x.date,x.note,x.location,x.schoolYear,x.term,x.gradeYear,x.role,x.team,x.mentor,x.story,x.period,x.stage,x.score,x.grade,x.level,x.prize,x.project,x.subtype,kindName(x)].join(' ').toLowerCase().includes(needle)))
+ (!needle||[x.name,x.title,x.holder,x.number,x.category,x.issuer,x.date,x.expires,x.note,x.location,x.schoolYear,x.term,x.gradeYear,x.role,x.team,x.mentor,x.story,x.period,x.stage,x.score,x.grade,x.level,x.prize,x.project,x.major,x.hours,x.subtype,kindName(x)].join(' ').toLowerCase().includes(needle)))
  .sort((a,b)=>{
   if(filter==='due'||filter==='expiring'||order===3)return remaining(a)-remaining(b)||b.created-a.created;
   if(order===1)return (b.date||'').localeCompare(a.date||'')||b.created-a.created;
@@ -306,6 +318,28 @@ function filters(){
  const type=$('#q-type');type.value=typeNames[extra.kind]||'';
 }
 function group(k){reset();filter=k;library();}
+function refreshScanCard(id){
+ if(page!=='library'&&page!=='home')return;
+ const x=byId(id),onHome=page==='home';
+ // Unfiltered pending cards always hide the document. Recognition only
+ // changes their status. Keep the rest of the grid, scroll and focus intact.
+ if(x&&matches(x,'review')&&(onHome||(!choosing&&!order&&
+    (filter==='review'||filter==='all')&&!query.trim()&&!Object.values(extra).some(Boolean)))){
+  if(onHome){
+   const all=active();
+   screenEl.querySelectorAll('.quick [data-do="group"]').forEach(btn=>{
+    btn.querySelector('b').textContent=all.filter(v=>matches(v,btn.dataset.key)).length;
+   });
+  }
+  const button=/^[a-zA-Z0-9_-]+$/.test(id)&&screenEl.querySelector('.grid .open-card[data-key="'+id+'"]');
+  if(button){
+   const status=button.querySelector('p');
+   if(status)status.textContent=reviewHint(x);
+   return;
+  }
+ }
+ if(!onHome)showCards();
+}
 function remember(){previous=page;homeScroll=window.scrollY;stripScroll=$('.filters')?$('.filters').scrollLeft:0;}
 function returnTo(){
  selected='';editing=null;
@@ -319,7 +353,7 @@ function detail(id,stay=false){
  selected=id;editing=null;const x=current();
  if(!x)return returnTo();
  if(x.review&&!x.trashed)return edit(x,false);
- if(!stay)showBack=false;
+ if(!stay||!x.back)showBack=false;
  const side=showBack&&x.back?x.back:x,priv=personal(x),sensitive=priv||x.writing&&x.writing.kind==='id';
  const row=(name,v)=>v?`<div class="row"><span class="row-label">${name}</span><span class="value">${esc(v)}</span></div>`:'';
  const full=`<button class="pic preview" data-do="zoom">${thumb(side,true)}<span class="zoomtag">${icon('zoom',14)}查看大图</span></button>`;
@@ -342,7 +376,7 @@ function detail(id,stay=false){
  <div id="rawSlot">${rawAction(x)}</div>
  ${x.damaged?'<div class="warning">有文件缺失或未通过校验。请从「我的」检查本机文件。</div>':''}
  ${x.textOnly?'':filesBlock(x)}
- ${x.textOnly?'':'<div class="start">'+(!priv?act('single','导出材料','file','','primary'):act('privateCopy','制作'+(x.back?(showBack?'背面':'正面'):'')+'副本','lock','','primary'))+act('export','导出'+(x.back?(showBack?'背面':'正面'):'')+'原件','save','','secondary')+'</div>'}
+ ${x.textOnly?'':'<div class="start">'+(!sensitive?act('single','导出材料','file','','primary'):priv?act('privateCopy','制作'+(x.back?(showBack?'背面':'正面'):'')+'副本','lock','','primary'):'<p class="tip">草稿已改为个人证件，请先核对并保存，再制作副本。</p>')+act('export','导出'+(x.back?(showBack?'背面':'正面'):'')+'原件','save','','secondary')+'</div>'}
  <div class="actions">${act('archive',x.archived?'取消归档':'归档','archive')}${act('remove','移入回收站','trash')}</div>
  ${showBack?act('detach','单独移除背面','','','remove'):''}`}</section>`,stay?window.scrollY:0);
 }
@@ -363,7 +397,8 @@ function edit(x,fresh){
  selected=x.id;isNew=fresh;rawText='';scanFields=null;
  const r=editing;
  const expires=r.expires||'';
- const pageChoice=r.pages>1?`<select id="whichPage" aria-label="选择识别页">${Array.from({length:Math.min(r.pages,300)},(_,i)=>`<option value="${i}">第 ${i+1} 页</option>`).join('')}</select>`:'';
+ const pageChoice=r.pages>300?`<label class="jumpPage">第<input id="whichPage" type="number" inputmode="numeric" min="1" max="${r.pages}" value="1" aria-label="输入识别页码">页</label>`:
+  r.pages>1?`<select id="whichPage" aria-label="选择识别页">${Array.from({length:r.pages},(_,i)=>`<option value="${i}">第 ${i+1} 页</option>`).join('')}</select>`:'';
  next('edit',bar(fresh?'添加档案':x.review?'校对档案':'编辑档案',act('save','保存'))+`<div class="content">
  ${r.textOnly?'<div class="noPhoto">'+icon('id',26)+'只登记信息，无需上传照片</div>':`<div class="editpic"><button class="pic preview" data-do="zoom">${thumb(r,true)}</button><button class="turn" data-do="rotate">${icon('turn',16)}旋转</button></div>
  <div class="scanline">${r.ext!=='pdf'?act('crop','校正','zoom'):icon('scan',17)}<span id="scanStatus"></span>${pageChoice}${act('scan','识别')}</div>`}
@@ -391,15 +426,20 @@ function edit(x,fresh){
  <button class="primary" data-do="save">${icon('check',20)}${x.review&&!fresh?'校对完成，保存档案':'保存档案'}</button>${!fresh&&x.review?act('remove','移入回收站','trash','','remove'):''}</div>`);
  $('#picker').onchange=e=>{$('#date').value=e.target.value;};
  $('.content').addEventListener('input',scheduleDraft);$('.content').addEventListener('change',scheduleDraft);
- $('#type').onchange=()=>{rememberSpecific();r.subtype='';r.kind=typeKey();kindFields();};
+ const subtypes={};
+ $('#type').onchange=()=>{
+  rememberSpecific();subtypes[r.kind]=r.subtype;
+  r.kind=typeKey();r.subtype=subtypes[r.kind]||'';kindFields();
+ };
  $('#type option').disabled=true;
  if(x.back||x.privateImport||x.textOnly)$('#type').disabled=true;
+ if(x.activeFile)for(const option of $('#type').options)if(option.value===typeNames.id)option.disabled=true;
  $('#expires').onchange=()=>{$('#long').checked=false;validity();};
  $('#long').onchange=()=>{if($('#long').checked)$('#expires').value='';validity();};
  $('#remind').onchange=()=>{if($('#remind').value&&!notifications)send('notices');};
  const picker=$('#whichPage');
  if(picker){
-  if(Number.isInteger(r.scanPage)&&r.scanPage>=0&&r.scanPage<picker.options.length)picker.value=String(r.scanPage);
+  setScanPage(picker,Number.isInteger(r.scanPage)&&r.scanPage>=0&&r.scanPage<r.pages?r.scanPage:0);
   picker.onchange=changeScanPage;renderScanPage();
  }
  kindFields();scanStatus();setupTerm();formOriginal=JSON.stringify(readForm());
@@ -409,36 +449,66 @@ function rememberSpecific(){
  for(const k of ['project','level','prize','major','hours','score','grade','subtype'])if($('#'+k))editing[k]=fieldValue(k);
 }
 function validity(){
- const avail=typeKey()!=='award';
- $('#validity').hidden=!avail;$('#expires').disabled=$('#long').checked;
+ const box=$('#validity');
+ if($('#expires').value||$('#long').checked)box.dataset.used='1';
+ const avail=typeKey()!=='award'||!!box.dataset.used;
+ box.hidden=!avail;$('#expires').disabled=$('#long').checked;
  $('#alertBox').hidden=!avail||!$('#expires').value;
 }
-function kindFields(){
+function kindFields(extra=[]){
  const k=typeKey(),r=editing;
+ // A certificate can contain fields from several types. Never turn an
+ // unrendered value into an implicit deletion on save or auto-draft.
+ const show=(kind,...keys)=>k===kind||keys.some(key=>r[key]||extra.includes(key));
  const sub=types[k].concat(items.filter(x=>x.kind===k&&!nonPublic(x)).map(x=>x.subtype));
  let out=combo('subtype','细分类型',sub,r.subtype);
- if(k==='award')out+=textField('project','获奖项目',r.project,'比赛或活动名称')+'<div class="twin">'+combo('level','获奖级别',levels,r.level)+combo('prize','获奖等级',prizes,r.prize)+'</div>';
- if(k==='career')out+='<div class="twin">'+textField('score','考试成绩',r.score,'如 528')+textField('grade','证书等级',r.grade,'如 二级')+'</div>';
- if(k==='course')out+=textField('hours','培训学时',r.hours);
- if(k==='school')out+=textField('major','专业',r.major);
+ if(show('award','project','level','prize'))out+=textField('project','获奖项目',r.project,'比赛或活动名称')+'<div class="twin">'+combo('level','获奖级别',levels,r.level)+combo('prize','获奖等级',prizes,r.prize)+'</div>';
+ if(show('career','score','grade'))out+='<div class="twin">'+textField('score','考试成绩',r.score,'如 528')+textField('grade','证书等级',r.grade,'如 二级')+'</div>';
+ if(show('course','hours'))out+=textField('hours','培训学时',r.hours);
+ if(show('school','major'))out+=textField('major','专业',r.major);
  if($('#academics'))$('#academics').hidden=k==='id';
  if(k==='id'&&!r.textOnly)out+='<p class="warning">列表会隐藏证件原图和编号，保存后可添加背面。建议在「我的」开启应用锁。</p>';
  $('#kfields').innerHTML=out;validity();
 }
+function revealFields(keys){
+ if(keys.some(k=>['project','level','prize','major','hours','score','grade'].includes(k)&&!$('#'+k))){
+  rememberSpecific();kindFields(keys);
+ }
+}
 function readForm(){
  const data={id:editing.id,kind:typeKey(),fix:editing.fix||'',turn:editing.turn,hasBack:!!editing.back,star:$('#fav').checked,review:false,note:fieldValue('note')};
  for(const k of Object.keys(labels).concat(['name']))data[k]=fieldValue(k);
- if(data.kind==='award')data.expires='';
- data.indefinite=data.kind!=='award'&&$('#long').checked;
+ data.indefinite=$('#long').checked;
  data.remind=data.expires?Number((fieldValue('remind').match(/\d+/)||['0'])[0]):0;
  return data;
 }
+function validDates(data){
+ const valid=(value,full)=>{
+  if(!value)return true;
+  if(!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(value)||full&&value.length!==10)return false;
+  const [y,m=1,d=1]=value.split('-').map(Number);
+  const leap=y%4===0&&(y%100!==0||y%400===0);
+  return y>0&&m>0&&m<=12&&d>0&&d<=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][m-1];
+ };
+ if(!valid(data.date,false)){toast('请检查日期，可填年、年月或完整日期，例如 2026-05-16');return false;}
+ if(!valid(data.expires,true)){toast('请填写完整有效的到期日');return false;}
+ if(data.expires&&data.date>data.expires){toast('到期日不能早于签发日期');return false;}
+ return true;
+}
 function save(){
- let x=readForm();if(!x.name){$('#name').focus();return toast('请填写名称');}
- if(x.date&&!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(x.date))return toast('日期格式示例为 2026-05-16，可只填年或年月');
+ const x=readForm();
+ if(!x.name){syncDraft(false);$('#name').focus();return toast('请填写名称');}
+ if(!validDates(x)){syncDraft(false);return;}
  clearTimeout(draftTimer);saveInFlight=true;send('save',x,'正在加密保存…');
 }
-function scanPage(){return Number(fieldValue('whichPage','0'));}
+function setScanPage(picker,number){
+ picker.dataset.page=String(number);
+ picker.value=String(number+(picker.tagName==='INPUT'?1:0));
+}
+function scanPage(){
+ const picker=$('#whichPage');
+ return !picker?0:Number(picker.tagName==='INPUT'?picker.dataset.page:picker.value);
+}
 function renderScanPage(){
  const x=editing,n=scanPage(),img=$('.editpic .pic img');
  if(!img)return;
@@ -457,7 +527,18 @@ function invalidateScan(){
  for(const el of document.querySelectorAll('.content .suggested'))el.classList.remove('suggested');
  scanStatus('可重新识别，保留已填内容');
 }
-function changeScanPage(){invalidateScan();renderScanPage();}
+function changeScanPage(){
+ const picker=$('#whichPage');
+ if(picker.tagName==='INPUT'){
+  const n=Number(picker.value);
+  if(!Number.isInteger(n)||n<1||n>editing.pages){
+   setScanPage(picker,scanPage());
+   toast('请输入 1 至 '+editing.pages+' 之间的页码');return;
+  }
+  setScanPage(picker,n-1);
+ }
+ invalidateScan();renderScanPage();
+}
 function scanStatus(msg){
  if(page!=='edit'||!$('#scanStatus'))return;
  const on=scanning.has(editing.id);
@@ -470,14 +551,20 @@ function suggestResult(data){
   scanStatus('预览已切换，请重新识别');return;
  }
  if(!data.raw){scanStatus('未读到文字，可手填');return;}
- rawText=data.raw;scanFields=data.fields||{};
+ rawText=data.raw;scanFields=Object.assign({},data.fields);
+ // Show the same category choices as the visible form. A disabled type
+ // cannot be applied, even if the scan suggested an otherwise valid type.
+ if($('#type').disabled||(editing.activeFile&&scanFields.kind==='id'))delete scanFields.kind;
  const f=scanFields;
  const pristine=!editing.writing&&(isNew||editing.review)&&JSON.stringify(readForm())===formOriginal;
- if(f.kind&&pristine&&!editing.back&&!editing.privateImport&&!editing.textOnly){$('#type').value=typeNames[f.kind];kindFields();}
+ if(f.kind&&pristine&&typeKey()!==f.kind){
+  $('#type').value=typeNames[f.kind];$('#type').onchange();
+ }
+ if(pristine)revealFields(Object.keys(f));
  let differences=false;
  for(const k of Object.keys(f)){
   if(k==='indefinite'){
-   if(pristine&&typeKey()!=='award'&&!$('#expires').value)$('#long').checked=true;
+   if(pristine&&!$('#expires').value)$('#long').checked=true;
    else if(!$('#long').checked)differences=true;
    continue;
   }
@@ -498,9 +585,11 @@ function offer(){
 }
 function useFields(){
  const list=Array.from(overlay.querySelectorAll('input:checked')).map(x=>x.dataset.field);
+ if(list.includes('kind')&&editing.activeFile&&scanFields.kind==='id')return toast('请先切换到初始原件，再改为个人证件');
  if(list.includes('kind')&&!editing.back&&!editing.privateImport&&!editing.textOnly){
   if(typeKey()!==scanFields.kind){$('#type').value=typeNames[scanFields.kind];$('#type').onchange();}
  }
+ revealFields(list);
  let missing=0;
  for(const k of list)if(k!=='kind'){
   if(k==='indefinite'){$('#long').checked=true;$('#expires').value='';continue;}
@@ -602,11 +691,11 @@ function me(){
  ${line('audit','check','检查本机文件','验证加密原件、背面、附件和缩略图')}
  ${line('archived','folder','已归档','共 '+items.filter(x=>matches(x,'archived')).length+' 份，不在首页展示')}
  ${line('trash','trash','回收站','共 '+items.filter(x=>x.trashed).length+' 份，可恢复或永久删除')}
- ${line('about','file','关于荣誉册','ZeMedalBook 4.3.1 · 隐私与许可')}</section>`+nav('me'));
+ ${line('about','file','关于荣誉册','ZeMedalBook 4.3.2 · 隐私与许可')}</section>`+nav('me'));
 }
 const noticeNames={project:'MITNC-1.0',components:'组件和模型来源',paddle:'PaddleOCR',rapid:'RapidOCR',runtime:'ONNX Runtime',notices:'第三方版权声明'};
 function about(){
- sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.1 · © 2026 Ze</small></div></div>
+ sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.2 · © 2026 Ze</small></div></div>
  <p>在手机上收好每一份荣誉。无需注册，文字识别在本机完成。</p>
  ${option('privacyInfo','lock','隐私政策','权限、文件存储、删除与反馈')}
  ${option('usageInfo','check','使用须知','换机、备份、识别与导出风险')}
@@ -615,7 +704,7 @@ function about(){
 }
 function infoPage(privacy){
  sheet(privacy?'隐私政策':'使用须知',`<div class="zeInfo">${privacy?`
- <small>荣誉册 4.3.1 · 2026 年 12 月 25 日</small>
+ <small>荣誉册 4.3.2 · 2026 年 12 月</small>
  <h3>谁能看到档案</h3><p>应用不申请联网权限，不设账号、广告或分析服务。导入的原件、预览、识别文字、字段和草稿在本机加密保存。解锁手机的人可能看到档案，建议在「我的」开启应用锁。</p>
  <h3>相册、相机和文件夹</h3><p>相册权限用于显示可访问照片、缩略图和月份。也可点「系统文件」单独选取。拍照调用系统相机。PDF 文件夹只在你授权后读取，包括子文件夹。仅确认导入的文件会收录。</p>
  <p>可在系统设置撤销相册权限，或在「选择 PDF → 管理」移除文件夹授权。撤销不会删除已导入副本。所选云盘、输入法和系统相机按各自设置处理数据。</p>
@@ -676,17 +765,15 @@ window.receive=function(event,data){
  }
  if(event==='reviewed'||event==='scan'||event==='scanError'){
   if(data.items)items=data.items;
-  if(page==='detail'&&selected===data.id&&$('#rawSlot'))$('#rawSlot').innerHTML=rawAction(current());
-  if(event==='reviewed'){
-   scanning.delete(data.id);
-   if(page==='edit'&&data.id===selected)suggestResult(data);
-   if(page==='library')showCards();
-  }else{
-   scanning.delete(data.id);
-   if(page==='edit'&&data.id===selected){
-    if(event==='scan')suggestResult(data);else scanStatus('可手填或重试');
-   }else if(page==='library'&&data.batch)showCards();
+  if(data.item&&data.item.id===data.id){
+   const i=items.findIndex(x=>x.id===data.id);
+   if(i>=0)items[i]=data.item;
   }
+  if(page==='detail'&&selected===data.id&&$('#rawSlot'))$('#rawSlot').innerHTML=rawAction(current());
+  scanning.delete(data.id);
+  if(page==='edit'&&data.id===selected){
+   if(event==='scanError')scanStatus('可手填或重试');else suggestResult(data);
+  }else refreshScanCard(data.id);
   return;
  }
  busy.hidden=true;

@@ -13,7 +13,7 @@ final class Word {
     }
     interface Images{Picture load(JSONObject row)throws Exception;}
     static void check(JSONObject r)throws Exception{
-        if((r.has("writing")&&r.optJSONObject("writing")!=null&&r.optJSONObject("writing").optString("kind").equals("id"))||r.optString("kind").equals("id")||r.optBoolean("textOnly")||r.has("back")||r.optBoolean("review")||r.optLong("trashed")!=0)
+        if(Book.sensitiveOutput(r))
             throw new IOException("请移除个人证件、待校对和回收站中的档案");
     }
     static String kind(JSONObject o){
@@ -85,8 +85,20 @@ final class Word {
         }
         return t.append("</w:tbl><w:p/>").toString();
     }
-    private static String picture(int i,Picture p){
-        double scale=Math.min(5943600.0/p.width,4650000.0/p.height);
+    private static int lines(String text,int columns){
+        int units=0;
+        for(int i=0;i<text.length();){
+            int cp=text.codePointAt(i);
+            units+=cp<128&&"MWmw@%".indexOf(cp)<0?1:2;
+            i+=Character.charCount(cp);
+        }
+        return Math.max(1,(units+2*columns-1)/(2*columns));
+    }
+    private static String picture(int i,Picture p,int textPoints){
+        // The section has 648 pt of usable height. Budget for the image
+        // paragraph and keep a readable minimum on unusually long records.
+        double height=Math.min(4650000.0,12700.0*Math.max(180,648-24-textPoints));
+        double scale=Math.min(5943600.0/p.width,height/p.height);
         String size=" cx='"+(long)(p.width*scale)+"' cy='"+(long)(p.height*scale)+"' ";
         return "<w:p><w:pPr><w:spacing w:before='160' w:line='240' w:lineRule='auto'/><w:jc w:val='center'/></w:pPr><w:r><w:drawing>"+
         "<wp:inline xmlns:wp='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing' xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' xmlns:pic='http://schemas.openxmlformats.org/drawingml/2006/picture'>"+
@@ -117,20 +129,26 @@ final class Word {
                 }
             }else for(JSONObject x:rows){
                 i++;
-                body.append(para(x.getString("name"),"Title",i>1));
-                body.append(para("类别　"+kind(x),"Normal",false));
+                String title=x.getString("name"),category="类别　"+kind(x);
+                body.append(para(title,"Title",i>1));
+                body.append(para(category,"Normal",false));
+                int textPoints=34*lines(title,24)+24*lines(category,36);
                 String[] keys={"date","holder","issuer","number","level","prize","project","major","hours","score","grade","expires"};
                 String[] names={"日期","持有人","颁发单位","证书编号","级别","获奖等级","项目","专业","学时","成绩","证书等级","有效期至"};
                 for(int j=0;j<keys.length;j++){
                     String k=keys[j],v=x.optString(k);
                     if((k.equals("holder")||k.equals("number"))&&!opt.optBoolean(k))continue;
                     if(k.equals("expires")&&x.optBoolean("indefinite"))v="长期";
-                    if(!v.isEmpty())body.append(para(names[j]+"　"+v,"Normal",false));
+                    if(!v.isEmpty()){
+                        String field=names[j]+"　"+v;
+                        body.append(para(field,"Normal",false));
+                        textPoints+=24*lines(field,36);
+                    }
                 }
                 if(opt.optBoolean("image")){
                     Picture p=images.load(x);String path="media/record"+i+".jpg";
                     z.putNextEntry(new ZipEntry("word/"+path));z.write(p.jpeg);z.closeEntry();
-                    rels.append(rel("pic"+i,"image",path));body.append(picture(i,p));
+                    rels.append(rel("pic"+i,"image",path));body.append(picture(i,p,textPoints));
                 }
             }
             body.append("<w:sectPr><w:pgSz w:w='12240' w:h='15840'/><w:pgMar w:top='1440' w:right='1440' w:bottom='1440' w:left='1440' w:header='720' w:footer='720' w:gutter='0'/></w:sectPr></w:body></w:document>");

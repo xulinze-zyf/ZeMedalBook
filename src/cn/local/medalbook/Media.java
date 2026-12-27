@@ -52,7 +52,7 @@ final class Media {
                 }
             } catch (SecurityException e) { throw new IOException("请使用未加密的 PDF"); }
         } else {
-            b = Build.VERSION.SDK_INT >= 28 ? modern(f,edge) : legacy(f,edge);
+            b = Build.VERSION.SDK_INT >= 28 ? Api28.file(f,edge) : legacy(f,edge);
             if (b == null) throw new IOException("这张照片无法读取");
             if (b.hasAlpha()) {
                 Bitmap white = Bitmap.createBitmap(b.getWidth(),b.getHeight(),Bitmap.Config.ARGB_8888);
@@ -80,7 +80,7 @@ final class Media {
             StringBuilder sb=new StringBuilder();
             for(Object block:(List<?>)p.getClass().getMethod("getTextContents").invoke(p)){
                 sb.append(block.getClass().getMethod("getText").invoke(block)).append('\n');
-                if(sb.length()>=16000)break;
+                if(sb.length()>=Book.RAW_LIMIT)break;
             }
             return sb.toString().trim();
         }catch(Exception e){return "";}
@@ -124,10 +124,32 @@ final class Media {
         return rotated;
     }
     static synchronized String recognize(Context context,File f,int turn,int page,String fix)throws Exception{
-        if(type(f).equals("pdf")){
-            String text=pdfText(f,page);
-            if(text.length()>=12)return text;
+        String text=type(f).equals("pdf")?pdfText(f,page):"";
+        // A selectable footer, watermark or heading is not necessarily the
+        // certificate. Look for a scanned layer on sparsely populated pages.
+        if(!text.isEmpty()&&(fix==null||fix.isEmpty())&&turn==0){
+            if(text.length()>=240)return text;
+            JSONObject info=Suggest.parse(text,"");
+            if((info.has("holder")||info.has("number"))&&
+               (info.has("date")||info.has("expires")||info.has("issuer")))return text;
         }
+        String scanned;
+        try{scanned=recognizePixels(context,f,turn,page,fix);}
+        catch(Exception|LinkageError|OutOfMemoryError e){
+            if(!text.isEmpty())return text;
+            throw e;
+        }
+        if(text.isEmpty())return scanned;
+        // Prefer exact embedded lines, append only new lines read in pixels.
+        StringBuilder result=new StringBuilder(text);
+        String compact=text.replaceAll("\\s+","");
+        for(String line:scanned.split("\n")){
+            String key=line.replaceAll("\\s+","");
+            if(!key.isEmpty()&&!compact.contains(key))result.append('\n').append(line);
+        }
+        return result.toString();
+    }
+    private static String recognizePixels(Context context,File f,int turn,int page,String fix)throws Exception{
         if(engine==null)engine=new ReaderEngine(name->{
             try(InputStream input=context.getAssets().open(name)){
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -137,7 +159,9 @@ final class Media {
         });
         Bitmap bmp=oriented(f,page,turn,1650,fix);
         int w=bmp.getWidth(),h=bmp.getHeight();
-        int[] pixels=new int[w*h];bmp.getPixels(pixels,0,w,0,0,w,h);bmp.recycle();
+        int[] pixels;
+        try{pixels=new int[w*h];bmp.getPixels(pixels,0,w,0,0,w,h);}
+        finally{bmp.recycle();}
         return engine.scan(pixels,w,h);
     }
 
@@ -201,18 +225,25 @@ final class Media {
                 throw new IOException("压缩后仍超出单页预算，请调大上限或分批导出");
             }finally{img.recycle();}
     }
-    private static Bitmap modern(File f,int edge) throws IOException {
-        return decodeSource(ImageDecoder.createSource(f),edge);
-    }
-    private static Bitmap decodeSource(ImageDecoder.Source source,int edge)throws IOException{
-        return ImageDecoder.decodeBitmap(source, new ImageDecoder.OnHeaderDecodedListener(){
-            @Override public void onHeaderDecoded(ImageDecoder d, ImageDecoder.ImageInfo info, ImageDecoder.Source src) {
-                int w=info.getSize().getWidth(),h=info.getSize().getHeight();
-                double scale=Math.min(1,edge/(double)Math.max(w,h));
-                d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                d.setTargetSize(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)));
-            }
-        });
+    // Keep ImageDecoder and its method signatures out of the class loaded on Android 8.
+    @android.annotation.TargetApi(28)
+    private static final class Api28 {
+        static Bitmap file(File f,int edge)throws IOException {
+            return decode(ImageDecoder.createSource(f),edge);
+        }
+        static Bitmap uri(android.content.ContentResolver resolver,android.net.Uri uri,int edge)throws IOException {
+            return decode(ImageDecoder.createSource(resolver,uri),edge);
+        }
+        private static Bitmap decode(ImageDecoder.Source source,int edge)throws IOException{
+            return ImageDecoder.decodeBitmap(source, new ImageDecoder.OnHeaderDecodedListener(){
+                @Override public void onHeaderDecoded(ImageDecoder d, ImageDecoder.ImageInfo info, ImageDecoder.Source src) {
+                    int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+                    double scale=Math.min(1,edge/(double)Math.max(w,h));
+                    d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    d.setTargetSize(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)));
+                }
+            });
+        }
     }
     private static Bitmap legacy(File f,int edge) throws IOException {
         BitmapFactory.Options o = new BitmapFactory.Options();
@@ -225,12 +256,34 @@ final class Media {
         Bitmap b = BitmapFactory.decodeFile(f.getPath(),o);
         if (b == null) return null;
         int ori = 1;
-        try { ori = new ExifInterface(f.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1); }
-        catch(IOException ignored) {}
+        try(InputStream input=new FileInputStream(f)){
+            ori=legacyOrientation(input);
+        }catch(IOException|RuntimeException ignored){}
         return withOrientation(b,ori);
     }
+    // On Android 8 the framework can silently ignore all EXIF data if its
+    // initial probe runs into EOF on a small JPEG. Give only the metadata
+    // reader a full probe buffer. Pixel decoding and original bytes stay intact.
+    private static int legacyOrientation(InputStream input)throws IOException{
+        byte[] prefix=new byte[8192];
+        BufferedInputStream stream=new BufferedInputStream(input,prefix.length);
+        stream.mark(prefix.length);
+        int size=0;
+        while(size<prefix.length){
+            int n=stream.read(prefix,size,prefix.length-size);
+            if(n<=0)break;
+            size+=n;
+        }
+        InputStream metadata;
+        if(size>=2&&size<prefix.length&&(prefix[0]&255)==255&&(prefix[1]&255)==216){
+            metadata=new ByteArrayInputStream(prefix);
+        }else{
+            stream.reset();metadata=stream;
+        }
+        return new ExifInterface(metadata).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
+    }
     static Bitmap albumBitmap(android.content.ContentResolver resolver,android.net.Uri uri,int edge)throws IOException{
-        if(Build.VERSION.SDK_INT>=28)return decodeSource(ImageDecoder.createSource(resolver,uri),edge);
+        if(Build.VERSION.SDK_INT>=28)return Api28.uri(resolver,uri,edge);
         BitmapFactory.Options o=new BitmapFactory.Options();
         o.inJustDecodeBounds=true;
         try(InputStream in=resolver.openInputStream(uri)){BitmapFactory.decodeStream(in,null,o);}
@@ -239,8 +292,8 @@ final class Media {
         while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>edge*1.35)o.inSampleSize*=2;
         int ori=1;
         try(InputStream in=resolver.openInputStream(uri)){
-            if(in!=null)ori=new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
-        }catch(IOException ignored){}
+            if(in!=null)ori=legacyOrientation(in);
+        }catch(IOException|RuntimeException ignored){}
         try(InputStream in=resolver.openInputStream(uri)){
             Bitmap b=BitmapFactory.decodeStream(in,null,o);
             if(b==null)throw new IOException();

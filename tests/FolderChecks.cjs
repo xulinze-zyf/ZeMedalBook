@@ -23,7 +23,7 @@ async function run(width){
    window.savedCols=3;window.holdResult=false;window.missing=false;window.err=false;
    window.MedalBook={post(action,raw){
     const d=JSON.parse(raw);actions.push({action,...d});
-    function reply(e,m){setTimeout(()=>receive(e,m),2);}
+    function reply(e,m){setTimeout(()=>receive(e,m),e==='pdfFolderChange'?80:2);}
     if(action==='ready')return receive('init',{items:rows,packs:[],health:{}});
     if(action==='galleryOpen')return reply('galleryIndex',{seq:d.seq,state:'need',partialSupported:true});
     if(action==='pdfLayout')window.savedCols=d.columns;
@@ -68,6 +68,12 @@ async function run(width){
   const shot=async key=>{if(process.env.PDF_ART){await p.waitForTimeout(180);await p.screenshot({path:path.join(process.env.PDF_ART,key+width+'.png')});}};
   const available=()=>p.waitForSelector('#shelfWindow .shelfFile');
   const ready=()=>p.waitForSelector('#busy',{state:'hidden'});
+  // The old tiles remain visible until the folder change callback starts a new scan.
+  const refreshed=async count=>{
+   await ready();
+   await p.waitForFunction(n=>document.querySelector('#shelfGroup').options.length===n+1,count);
+   await available();
+  };
   const tile=i=>p.locator('.shelfTile[data-ref=doc'+i+'] .shelfFile');
   const external=()=>p.evaluate(()=>actions.filter(d=>['pick','pdfSystem','pdfConnect','pdfMore','pdfPick'].includes(d.action)).length);
   const imported=async()=>{await ready();return last('pdfFolderImport');};
@@ -76,7 +82,7 @@ async function run(width){
   ok(await external()===0,'initial tap never launches external intent');
   ok(await p.locator('#pdfBrowser').isVisible()&&await button('shelfSystem').isVisible(),'local empty state');
   await shot('first');
-  await click('shelfAdd');await available();
+  await click('shelfAdd');await refreshed(1);
   ok(await external()===1,'tree picker only on explicit request');
   ok(await p.locator('#shelfTotal').innerText()==='共 165 份','multi-block loading');
   ok(await fits(),'default layout fits');
@@ -101,7 +107,7 @@ async function run(width){
   await p.selectOption('#shelfOrder','new');
   for(let i=0;i<3;i++){await p.evaluate(()=>{const list=document.querySelector('#shelfWindow');list.scrollTop=list.scrollHeight;});await p.waitForTimeout(100);}
   ok(await tile(164).isVisible(),'last result reachable');
-  await click('shelfManage');await click('shelfAdd');await available();
+  await click('shelfManage');await click('shelfAdd');await refreshed(2);
   ok(await external()===2,'explicit add from management');
   await p.selectOption('#shelfGroup','R1');
   ok(await p.locator('#shelfTotal').innerText()==='共 82 份','root filter');
@@ -118,9 +124,10 @@ async function run(width){
   ok(await external()===3,'second open after grant uses no system intent');
   await click('shelfManage');await click('shelfForget');await back();
   ok(!(await last('pdfDisconnect')),'cancel removal');
-  await click('shelfManage');await click('shelfForget');await click('shelfRemove');await available();
+  await click('shelfManage');await click('shelfForget');await click('shelfRemove');await refreshed(1);
   ok(await p.evaluate(()=>roots.length===1),'confirmed disconnect');
-  await back();await click('add');await click('privateMenu');await click('privatePdf');await available();
+  await back();await p.locator('#pdfBrowser').waitFor({state:'detached'});
+  await click('add');await click('privateMenu');await click('privatePdf');await available();
   await tile(0).click();await tile(3).click();await click('shelfImport');const priv=await imported();
   ok(priv.privateImport&&priv.ids.join()==='3','identity front single');
   await p.evaluate(()=>detail(items[4].id));await click('addBack');await click('backPdf');await available();

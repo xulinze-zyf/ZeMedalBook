@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cn.local.medalbook.devicechecks" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application android:label="ZeMedalBook Device Checks" android:allowBackup="false"
+        android:testOnly="true" android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
+        <service android:name="cn.local.medalbook.ExpiryJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity android:name="cn.local.medalbook.MainActivity" android:exported="false" />
+    </application>
+    <instrumentation android:name="cn.local.medalbook.DeviceChecks"
+        android:targetPackage="cn.local.medalbook.devicechecks" android:label="ZeMedalBook offline tests" />
+</manifest>

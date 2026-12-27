@@ -96,7 +96,16 @@ async function run(width){
    home();detail(items[1].id);click('edit');
    type('日期错误时也要保留');$('#date').value='2025-02-30';
    const typed=actions.filter(a=>a.action==='typing').length;
-   click('save');receive('error','请检查日期');
+    const saves=()=>actions.filter(a=>a.action==='save').length;
+    const before=saves();click('save');
+    if(window.extraTests){
+      const draft=actions.filter(a=>a.action==='typing').at(-1);
+      r.invalidDateDraft=!!draft&&draft.note==='日期错误时也要保留'&&draft.date==='2025-02-30'&&saves()===before&&busy.hidden;
+      $('#name').value='';type('未填名称的编辑也保留');click('save');
+      const unnamed=actions.filter(a=>a.action==='typing').at(-1);
+      r.unnamedDraft=!!unnamed&&unnamed.name===''&&unnamed.note==='未填名称的编辑也保留'&&saves()===before&&busy.hidden;
+    }
+    receive('error','请检查日期');
    clearTimeout(draftTimer);
    r.failedSaveDraft=actions.filter(a=>a.action==='typing').length>typed;
    busy.hidden=true;home();detail(items[0].id);click('edit');type('不要影响保存');click('save');
@@ -106,7 +115,7 @@ async function run(width){
   });
   if(process.env.BASELINE){console.log('results',width,results);return;}
   const expected={starInterrupt:false,archiveRequests:1,staleAcknowledged:false,retryOnReturn:1,rawVisible:true,
-   privateRawButton:false,failedSaveDraft:true,stalePreviewUnlock:false,retriedLatest:true,oldErrorIgnored:true,
+    privateRawButton:false,failedSaveDraft:true,invalidDateDraft:true,unnamedDraft:true,stalePreviewUnlock:false,retriedLatest:true,oldErrorIgnored:true,
    confirmedUnchanged:true,pausedEarly:true,failureVisible:true,retryFailure:true,draftErrorIsolated:true,noResurrection:true};
   for(const [k,expectedValue] of Object.entries(expected))ok(results[k]===expectedValue,k+' at '+width);
   await p.evaluate(()=>{

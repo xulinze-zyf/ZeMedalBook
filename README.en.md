@@ -4,7 +4,9 @@
 
 Keep awards, qualifications and personal documents on your Android phone. Find a certificate by name, check the original, and put together a set of supporting documents for a job or school application. The app interface and OCR are designed for Simplified Chinese.
 
-[Download 4.3.1](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.1) · [Privacy](docs/privacy.en.md) · [Usage notice](DISCLAIMER.md#usage-notice) · [Report a bug](https://github.com/xulinze-zyf/ZeMedalBook/issues/new/choose)
+[Download 4.3.2](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.2) · [Privacy](docs/privacy.en.md) · [Usage notice](DISCLAIMER.md#usage-notice) · [Report a bug](https://github.com/xulinze-zyf/ZeMedalBook/issues/new/choose)
+
+> **4.3.2** fixes field loss during edits, restores of large archives and misplaced redactions when changing pages. Export and verify a separate HBK backup before updating. Use 4.3.2 or a later compatible version to restore archives near the catalog limit. [Test results and upgrade notes in Chinese](docs/verification-4.3.2.md)
 
 | Personal archive | Award gallery | Application pack |
 | :---: | :---: | :---: |
@@ -14,7 +16,7 @@ These interface tests use fictional records and simulated device responses.
 
 ## First use
 
-1. Download **ZeMedalBook-v4.3.1.apk** from Releases. When upgrading, verify a separate HBK backup first, then install over the existing app. Keep your old app data intact until you have checked your records.
+1. Download **ZeMedalBook-v4.3.2.apk** from Releases. When upgrading, verify a separate HBK backup first, then install over the existing app. Keep your old app data intact until you have checked your records.
 2. Tap **添加** to add a file. Browse photos in a 3–6 column grid, take a picture, or choose **选择 PDF**. Use **添加文件夹** to grant read access to a folder, or **系统选文件** for a one-time selection. The PDF browser supports search, preview and multi-select.
 3. Check the suggested fields against the original, especially the name, number and dates. Save drafts, keep both sides of a card, attach renewals or schedule expiry reminders.
 4. Go to **我的** to set up the app lock and backup reminders. From **备份与恢复**, export a password-protected HBK and verify it on a separate device. Store the password separately. There is no password reset.
@@ -35,7 +37,7 @@ Use PowerShell on Windows with JDK 17, Android SDK Platform 34 and Build Tools 3
 
 The output is in the build directory as MedalBook.apk. First-time builds create a local signing key under keys/. Keep it private. A new signing identity cannot update a release build. The release key is kept outside the repository.
 
-[Build and test details (Chinese)](docs/development.md) · [Verification and limitations (Chinese)](docs/verification-4.3.1.md) · [Security reports](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Build and test details (Chinese)](docs/development.md) · [4.3.2 verification (Chinese)](docs/verification-4.3.2.md) · [4.3.1 verification (Chinese)](docs/verification-4.3.1.md) · [Security reports](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 

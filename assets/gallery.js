@@ -3,7 +3,7 @@ const albumPicker=(()=>{
  let g=null,seq=0,serial=0;
  const el=id=>document.getElementById(id);
  const label=m=>Math.floor(m/100)+'年'+(m%100)+'月';
- const request=(action,more={})=>direct(action,{seq:g.seq,session:g.session,serial:g.serial,...more});
+ const request=(action,more={})=>direct(action,Object.assign({seq:g.seq,session:g.session,serial:g.serial},more));
  function open(context){
   if(g)return;
   dismiss();
@@ -81,7 +81,7 @@ const albumPicker=(()=>{
  function exit(files=false,submit=false){
   if(!g)return;
   const {context,root}=g;
-  if(submit)send('galleryImport',{...context,session:g.session,ids:Array.from(g.selected.keys())},'正在读取照片…');
+  if(submit)send('galleryImport',Object.assign({},context,{session:g.session,ids:Array.from(g.selected.keys())}),'正在读取照片…');
   else request('galleryClose');
   stopHold();if(g.frame)cancelAnimationFrame(g.frame);
   root.remove();g=null;document.body.style.overflow='';
@@ -151,7 +151,9 @@ const albumPicker=(()=>{
  function data(d){
   if(d.session!==g.session||d.serial!==g.serial)return;
   g.pending.delete(d.offset);g.blocks.set(d.offset,d.ids);
-  if(d.months){
+ // Block zero also carries month metadata when it is loaded again after
+ // eviction. Only the first response to a new list should restore position.
+ if(!g.ready&&d.months){
    if(g.month&&!d.months.includes(g.month)){g.month=0;return list();}
    choices('photoMonth',[[0,'全部月份'],...d.months.map(m=>[m,label(m)])],g.month);
    el('photoMonth').disabled=false;

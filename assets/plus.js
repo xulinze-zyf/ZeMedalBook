@@ -1,6 +1,7 @@
 'use strict';
 let packs=[],health={},growthStage='',draftTimer,checking=false,packEdit=null,packet=null;
-let drawing=false,pageReady=false,opening=false;
+let drawing=false,pageReady=false,opening=false,cancelMask=null;
+window.addEventListener('blur',()=>{if(cancelMask)cancelMask();});
 const byId=id=>items.find(x=>x.id===id);
 const direct=(a,data={})=>window.MedalBook&&window.MedalBook.post(a,JSON.stringify(data));
 let draftStarted=false,lastDraft='',draftSeq=0,waitingDraft=0,saveInFlight=false;
@@ -13,7 +14,7 @@ function flushDraft(){
  if(state===lastDraft||(!draftStarted&&state===formOriginal))return;
  draftStarted=true;lastDraft=state;waitingDraft=++draftSeq;
  draftHint('正在保存草稿…');
- direct('typing',{...form,seq:waitingDraft});
+ direct('typing',Object.assign({},form,{seq:waitingDraft}));
 }
 function scheduleDraft(){
  clearTimeout(draftTimer);
@@ -52,18 +53,21 @@ function backupMenu(){
 function closeExtra(){
  posterJpg='';
  if(checking){checking=false;direct('cancelRestore');}
- if(packet){requestId++;packet=null;opening=false;pageReady=false;drawing=false;direct('releaseProof');}
+ if(packet){requestId++;packet=null;opening=false;pageReady=false;drawing=false;cancelMask=null;direct('releaseProof');}
 }
 function filesBlock(x){
- let more=x.extras||[];
+ const more=x.extras||[],canRenew=!nonPublic(x);
+ const title=canRenew||more.some(f=>f.revision)?'附件与版本':'附件';
+ const hint=canRenew?'可附上证明、获奖通知或续证版本。附件单独保存，不参与材料包导出。':'可添加普通附件，附件与证件正反面分开保存。';
  const button=(a,label,ic,key)=>act(a,label,ic,key,'fileact');
- return versionPanel(x)+`<div class="subhead"><h2>附件与版本${more.length?' · '+more.length:''}</h2>${act('moreFile','添加','add')}</div>`+
- (more.length?`<div class="group files">${more.map(f=>`<div><button data-do="openFile" data-key="${f.id}">${icon(f.revision?'time':'file',20)}<span>${esc(f.label)}<small>${f.revision?'版本记录':'附件'} · ${esc(f.ext.toUpperCase())} · ${new Date(f.created).toLocaleDateString('zh-CN')}</small></span></button>${button('fileMenu','管理','',f.id)}</div>`).join('')}</div>`:'<p class="tip">可附上证明、获奖通知或续证版本。附件单独保存，不参与材料包导出。</p>');
+ return versionPanel(x)+`<div class="subhead"><h2>${title}${more.length?' · '+more.length:''}</h2>${act('moreFile','添加','add')}</div>`+
+ (more.length?`<div class="group files">${more.map(f=>`<div><button data-do="openFile" data-key="${f.id}">${icon(f.revision?'time':'file',20)}<span>${esc(f.label)}<small>${f.revision?'版本记录':'附件'} · ${esc(f.ext.toUpperCase())} · ${new Date(f.created).toLocaleDateString('zh-CN')}</small></span></button>${button('fileMenu','管理','',f.id)}</div>`).join('')}</div>`:`<p class="tip">${hint}</p>`);
 }
 function newFile(){
- sheet('添加关联文件',`<label class="field">文件用途<select id="fileRole"><option value="">附件</option><option value="revision">续证或历史版本</option></select></label>
- <label class="field">文件名称<input id="fileLabel" maxlength="60" placeholder="如 获奖通知、2028 年续证"></label>
- <p class="tip">添加后可在「当前版本」选择续证文件，核对日期与编号。初始原件会保留。</p>
+ const canRenew=!nonPublic(current());
+ sheet('添加关联文件',`<label class="field">文件用途<select id="fileRole"><option value="">附件</option>${canRenew?'<option value="revision">续证或历史版本</option>':''}</select></label>
+ <label class="field">文件名称<input id="fileLabel" maxlength="60" placeholder="${canRenew?'如 获奖通知、2028 年续证':'如 补充说明'}"></label>
+ <p class="tip">${canRenew?'添加后可在「当前版本」选择续证文件，核对日期与编号。初始原件会保留。':'个人证件支持普通附件。附件与证件正反面分开保存。'}</p>
  <div class="start">${act('attachGallery','从相册选择','image','','primary')}<div class="startMore pdfSources">${act('attachPhoto','拍照','camera','','secondary')}${act('attachPdf','选 PDF','file','','secondary')}${act('attachPick','系统文件','','','secondary')}</div></div>`);
 }
 function availableInPack(x){return !!x&&!x.archived&&!nonPublic(x);}
@@ -149,7 +153,7 @@ function exportSetup(){
 }
 let waitingForDocument=false;
 function writeDocument(p){
- if(waitingForDocument||!busy.hidden)return;
+ if(waitingForDocument||!busy.hidden||drawing)return;
  const options=exportData(p);
  waitingForDocument=true;
  send('doc',options,'正在选择保存位置…');
@@ -158,6 +162,7 @@ function saveDoc(){
  const p=packet;
  if($('#acknowledge')&&!$('#acknowledge').checked){$('#acknowledge').scrollIntoView({block:'center'});return toast('请先核对材料检查中的重要提示');}
  p.mode=$('#mode').value;
+ p.sources=p.ids.map(id=>p.back?byId(id).back.id:byId(id).displayId||id);
  p.index=p.mode==='pdf'&&!p.privateCopy&&$('#addIndex').checked;
  p.location=p.mode==='xlsx'&&$('#includePlace').checked;
  p.holder=$('#includeHolder').checked;p.number=$('#includeNumber').checked;
@@ -166,20 +171,19 @@ function saveDoc(){
  if(!p.image&&!['pdf','zip'].includes(p.mode)){
   writeDocument(p);return;
  }
- p.tooMany=false;p.pages=[];
+ p.pages=[];
  if(p.index)for(let j=0;j<Math.ceil(p.ids.length/16);j++)p.pages.push({key:'toc-'+j,item:0,page:j});
- p.ids.forEach((id,item)=>{
+ for(const [item,id] of p.ids.entries()){
   const row=byId(id),side=p.back?row.back:row;
   const count=p.image?1:side.pages||1;
-  if(count>2000)return p.tooMany=true;
+  if(p.pages.length+count>2000){p.pages=[];return toast('请分批导出，每批最多 2000 页');}
   for(let i=0;i<count;i++)p.pages.push({key:(side.displayId||side.id)+'-'+i,item:item+(p.index?1:0),page:i});
- });
- if(p.tooMany||p.pages.length>2000)return toast('请分批导出，每批最多 2000 页');
+ }
  p.seen=new Set();p.current=0;previewSheet();
 }
 function exportData(p){
  const {ids,mode,number,holder,image,privateCopy,back,limit,watermark,marks}=p;
- return {ids,mode,number,holder,image,privateCopy,back,limit,watermark,marks,index:p.index,location:p.location,sources:ids.map(id=>byId(id).displayId||id),checked:!!p.seen&&p.seen.size===p.pages.length};
+ return {ids,mode,number,holder,image,privateCopy,back,limit,watermark,marks,index:p.index,location:p.location,sources:p.sources,checked:!!p.seen&&p.seen.size===p.pages.length};
 }
 function previewSheet(){
  sheet('预览与遮挡',`<div class="turnpage"><button class="iconbtn" data-do="pagePrev" aria-label="上一页">${icon('left')}</button><span id="proofTitle"></span><button class="iconbtn" data-do="pageNext" aria-label="下一页">${icon('right')}</button></div>
@@ -188,7 +192,13 @@ function previewSheet(){
  <p id="verified"></p>
  <div class="actions">${act('changeOpts','调整设置','','','secondary')}${act('confirmPage','下一页','check','','primary')}</div>`);
  $('.sheet').style.animation='none';
- const el=$('#surface'),img=$('#rendered'),box=$('#rubber');let start=null;
+ const el=$('#surface'),img=$('#rendered'),box=$('#rubber'),owner=packet;
+ let start=null,pointer,key,bounds;
+ const active=e=>!!start&&pointer===e.pointerId&&packet===owner&&el===$('#surface');
+ function stop(){
+  box.hidden=true;start=null;drawing=false;cancelMask=null;
+  if(packet===owner&&el===$('#surface'))refreshProof();
+ }
  function pt(e){
   let r=img.getBoundingClientRect();
   let norm=a=>Math.max(0,Math.min(10000,Math.round(a*10000)));
@@ -198,28 +208,36 @@ function previewSheet(){
   const [x,y]=pt(e),[a,b]=start;return [Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];
  }
  el.onpointerdown=e=>{
-  if(!pageReady||drawing)return;
-  start=pt(e);drawing=true;el.setPointerCapture(e.pointerId);box.hidden=true;
+  if(!pageReady||drawing||waitingForDocument||owner!==packet||el!==$('#surface'))return;
+  bounds=img.getBoundingClientRect();
+  if(!bounds.width||!bounds.height)return;
+  try{el.setPointerCapture(e.pointerId);}catch(_){return toast('请重新拖动遮挡框');}
+  pointer=e.pointerId;key=owner.pages[owner.current].key;
+  start=pt(e);drawing=true;cancelMask=stop;box.hidden=true;refreshProof();
  };
  el.onpointermove=e=>{
-  if(!start)return;
+  if(!active(e))return;
   const [x,y,u,v]=rect(e);
   box.style.cssText=`left:${x/100}%;top:${y/100}%;width:${(u-x)/100}%;height:${(v-y)/100}%`;box.hidden=false;
  };
- el.onpointercancel=()=>{box.hidden=true;start=null;drawing=false;};
+ el.onpointercancel=el.onlostpointercapture=e=>{if(active(e))stop();};
  el.onpointerup=e=>{
-  if(!start)return;
-  let m=rect(e);el.onpointercancel();
+  if(!active(e))return;
+  const r=img.getBoundingClientRect();
+  if(!pageReady||owner.pages[owner.current].key!==key||
+     ['width','height','top','left'].some(k=>Math.abs(bounds[k]-r[k])>1)){
+   stop();return toast('页面位置有变化，请重新框选');
+  }
+  let m=rect(e);stop();
   if(m[2]-m[0]<30||m[3]-m[1]<30)return toast('请拖出一个稍大的框');
-  const p=packet,key=p.pages[p.current].key;
-  (p.marks[key]||(p.marks[key]=[])).push(m);
-  requestPage(p.current);
+  (owner.marks[key]||(owner.marks[key]=[])).push(m);
+  requestPage(owner.current);
  };
  requestPage(0);
 }
 function requestPage(i){
  const p=packet;
- if(i<0||i>=p.pages.length||opening)return;
+ if(i<0||i>=p.pages.length||opening||drawing)return;
  p.current=i;pageReady=false;opening=true;const active=p.pages[i];
  p.seen.delete(active.key);
  $('#proofTitle').textContent='第 '+(i+1)+' / '+p.pages.length+' 页';
@@ -230,15 +248,15 @@ function requestPage(i){
 function refreshProof(){
  const p=packet;
  const marks=p.marks[p.pages[p.current].key]||[];
- $('[data-do=undoBox]').disabled=$('[data-do=clearBoxes]').disabled=!pageReady||marks.length===0;
- $('[data-do=pagePrev]').disabled=opening||p.current===0;
- $('[data-do=pageNext]').disabled=opening||p.current===p.pages.length-1;
- $('[data-do=changeOpts]').disabled=opening;
+ $('[data-do=undoBox]').disabled=$('[data-do=clearBoxes]').disabled=drawing||!pageReady||marks.length===0;
+ $('[data-do=pagePrev]').disabled=opening||drawing||p.current===0;
+ $('[data-do=pageNext]').disabled=opening||drawing||p.current===p.pages.length-1;
+ $('[data-do=changeOpts]').disabled=opening||drawing;
  const all=p.seen.size===p.pages.length;
  $('#verified').textContent=`已预览 ${p.seen.size}/${p.pages.length} 页。拖动框选隐私信息，黑块将直接写入副本。请逐页核对。`;
  const next=$('[data-do=confirmPage]');
  next.textContent=all?'确认导出':pageReady?'继续预览':'重新加载';
- next.disabled=opening;
+ next.disabled=opening||drawing;
 }
 function showPreview(data){
  if(data.request!==requestId)return;
@@ -267,6 +285,7 @@ function extraEvent(event,d){
   if(event==='cancel'){toast('已取消保存，当前设置仍保留');return true;}
  }
  if(event==='pauseDraft'||event==='resumeDraft'){
+  if(event==='pauseDraft'&&cancelMask)cancelMask();
   syncDraft(event==='resumeDraft');return true;
  }
  if(event==='drafted'||event==='draftError'){
@@ -420,7 +439,7 @@ const pdfPicker=(()=>{
   const prev=state&&state.token===d.token?state:null;
   const selected=prev?prev.selected:new Set();
   for(const x of d.files)if(!x.blocked&&(!prev||x.id>=prev.files.length))selected.add(x.id);
-  state={...d,selected,query:'',pending:false};
+  state=Object.assign({},d,{selected,query:'',pending:false});
   const one=d.files.length===1;
   sheet('核对 PDF',`<div class="pdfCheck${one?' onePdf':''}">
    ${d.files.length>3?`<label class="pdfFind">${icon('search',18)}<input id="pdfSearch" type="search" placeholder="在已选文件中搜索名称" aria-label="搜索 PDF 文件名"></label>`:''}
@@ -702,7 +721,7 @@ const pdfBrowser=(()=>{
    case 'shelfSwitch':dismiss();system();break;
    case 'shelfImport':
     if(!s.selected.size||!s.ready)return;
-    s.pending=true;send('pdfFolderImport',{...s.context,token:s.token,ids:[...s.selected].map(r=>s.byRef.get(r).id)},'正在收录 PDF…');break;
+    s.pending=true;send('pdfFolderImport',Object.assign({},s.context,{token:s.token,ids:[...s.selected].map(r=>s.byRef.get(r).id)}),'正在收录 PDF…');break;
   }
  }
  function receive(event,d){

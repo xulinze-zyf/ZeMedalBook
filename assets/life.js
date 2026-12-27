@@ -73,7 +73,7 @@ function saveYears(){
  if(page==='edit')suggestTerm(true);
 }
 function versionPanel(x){
- if(personal(x))return '';
+ if(nonPublic(x))return '';
  const versions=(x.extras||[]).filter(f=>f.revision);
  if(!versions.length)return '';
  return `<div class="edition"><div>${icon('time',19)}<span>当前版本<b>${esc(x.versionLabel||'初始原件')}</b></span>${act('versions','切换版本','right')}</div>
@@ -84,7 +84,7 @@ function versions(){
  if(x.writing)return toast('请先保存或放弃编辑草稿');
  sheet('选择当前版本',`<p>切换后，预览、原件导出和材料包会一起更新。旧版文件及其日期与编号保留。</p>`+r.map(f=>{
   const on=f.id===(x.activeFile||x.id),known=on?x:(x.history||{})[f.id]||{};
-  return `<button class="option" data-do="version" data-key="${f.id}"><span class="square">${icon(on?'check':'file')}</span><span class="sub"><b>${esc(f.label)}</b><small>${esc(list([on?'当前使用':'',known.indefinite?'长期':known.expires?'有效期至 '+known.expires:'日期待核对']))}</small></span>${icon('right',16)}</button>`;
+  return `<button class="option" data-do="version" data-key="${f.id}"><span class="square">${icon(on?'check':'file')}</span><span class="sub"><b>${esc(f.label)}</b><small>${esc(list([on?'当前使用':'',known.indefinite?'长期':known.expires?'有效期至 '+known.expires:known.date?'签发日期 '+known.date:'日期待核对']))}</small></span>${icon('right',16)}</button>`;
  }).join(''));
 }
 function versionEditor(file){
@@ -99,8 +99,16 @@ function versionEditor(file){
  <label class="check"><input type="checkbox" id="vLong" ${v.indefinite?'checked':''}>长期有效</label>
  ${selectField('vRemind','提前提醒',['30 天','60 天','90 天'],v.remind?v.remind+' 天':'','不提醒')}
  <div class="spaced">${act('activate','设为当前版本','check',file,'primary')}</div>`);
- $('#vLong').onchange=()=>{if($('#vLong').checked)$('#vExpires').value='';};
- $('#vExpires').onchange=()=>$('#vLong').checked=false;
+ const long=$('#vLong'),expires=$('#vExpires'),remind=$('#vRemind');
+ function syncValidity(){
+  expires.disabled=long.checked;
+  remind.disabled=long.checked||!expires.value;
+  if(remind.disabled)remind.value='';
+ }
+ long.onchange=()=>{if(long.checked)expires.value='';syncValidity();};
+ expires.onchange=()=>{long.checked=false;syncValidity();};
+ remind.onchange=()=>{if(remind.value&&!notifications)send('notices');};
+ syncValidity();
 }
 function recoverySheet(d){
  checking=true;
@@ -115,7 +123,8 @@ function recoverySheet(d){
    ${pair[0]||pair[1]?`<small>${esc(view(pair[0])||'空')} → ${esc(view(pair[1])||'空')}</small>`:''}</span></label>`;
   }).join('')}</div></section>`;
  }).join('');
- sheet('备份校验通过',`<div class="counts">${[[d.added,'新增'],[d.changes.length,'有变化'],[d.same,'字段相同']].map(([num,txt])=>`<span><strong>${num}</strong>${txt}</span>`).join('')}</div>
+ sheet('备份校验通过',`<div class="counts">${[[d.added,'新增'],[d.changes.length,'有变化'],[d.same,d.retained?'无需更新':'字段相同']].map(([num,txt])=>`<span><strong>${num}</strong>${txt}</span>`).join('')}</div>
+ ${d.retained?`<p class="hint">${d.retained} 份档案有仅本机保存的内容或证件限制。恢复会保留这些内容和限制，附件数量按合并后显示。</p>`:''}
  <p>${d.packs?'将添加 '+d.packs+' 个材料包。':''}${groups?'本机 → 备份。勾选要采用的备份字段，其余保留本机值。切换版本时同步日期、编号、提醒、校正与草稿，原版本保留本机修改。换背面时，原背面转为附件。':'尚未写入本机。'}</p>
  ${d.repairs?`<div class="warning">核对本机文件时发现 ${d.repairs} 份原件或缩略图缺失、损坏。备份中有校验通过的同一份文件。</div><label class="check"><input id="repairFiles" type="checkbox" checked>用备份修复这 ${d.repairs} 份文件</label>`:''}
  ${groups?'<div class="compare">'+groups+'</div>':''}<div class="actions">${act('dismiss','只校验','','','secondary')}${act('applyRestore','确认恢复','restore','','primary')}</div>`);
@@ -330,7 +339,7 @@ function lifeAction(a,k,id){
  case 'version':versionEditor(k);break;
  case 'activate':{
   const data={id,file:k,date:fieldValue('vDate'),expires:fieldValue('vExpires'),number:fieldValue('vNumber'),indefinite:$('#vLong').checked,remind:parseInt(fieldValue('vRemind'))||0};
-  if(data.date&&!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(data.date))return toast('请核对日期，例如 2026-05-16')||true;
+  if(!validDates(data))return true;
   dismiss();send('activate',data,'切换当前版本…');break;
  }
  case 'undoTag':dismiss();send('undoTag',{},'正在撤销…');break;

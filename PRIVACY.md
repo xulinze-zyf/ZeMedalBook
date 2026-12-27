@@ -1,6 +1,6 @@
 # 荣誉册隐私政策
 
-[English](docs/privacy.en.md) · 适用于 ZeMedalBook Android 4.3.1 · 2026 年 12 月 25 日
+[English](docs/privacy.en.md) · 适用于 ZeMedalBook Android 4.3.1、4.3.2-rc1、4.3.2-rc2 与 4.3.2 · 2026 年 12 月
 
 开发者为 Ze。本说明适用于从本仓库发布的应用。应用没有账号体系，不申请联网权限，没有广告、远程分析、崩溃上报或远程 OCR 服务。开发者不会通过应用收到你的档案，也无法远程恢复或删除手机上的数据。
 

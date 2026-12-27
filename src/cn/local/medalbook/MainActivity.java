@@ -27,9 +27,8 @@ public final class MainActivity extends Activity {
     private PhotoGallery gallery;
     private PdfReview pdfReview;
     private PdfFolders pdfFolders;
-    private String folderResult;
     private String appendPdf="";
-    private List<Uri> waitingPdfs;
+    private Runnable deferredPicker;
     private boolean photoPermissionPending;
     private volatile Book book;
     private volatile boolean closed;
@@ -59,7 +58,9 @@ public final class MainActivity extends Activity {
         gallery=new PhotoGallery(this,this::send);
         pdfReview=new PdfReview(getContentResolver());
         pdfFolders=new PdfFolders(getContentResolver(),this::send);
-        web = new WebView(this);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        try{web=new WebView(this);}
+        catch(RuntimeException|LinkageError unavailable){webFailure();return;}
         web.setSaveEnabled(false);
         web.setSaveFromParentEnabled(false);
         root.addView(web, new FrameLayout.LayoutParams(-1,-1));
@@ -77,6 +78,10 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(),"MedalBook");
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){ return true; }
+            @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail details){
+                if(!closed)webFailure();
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){
                 return resource(req.getUrl().toString());
             }
@@ -94,9 +99,30 @@ public final class MainActivity extends Activity {
                 }
                 changed("init",book.correctedBack?"已修正重复的背面记录，请检查本机文件并另存备份":book.recoveredCatalog?"已从加密副本恢复目录，请检查本机文件并备份":book.upgraded?"原有奖状已迁移并加密":"");
             } catch(Book.CatalogUnavailable e) { send("fatal",JSONObject.quote(e.getMessage())); }
-            catch(Exception e) { send("fatal",JSONObject.quote("无法打开档案。请保留应用数据和原备份，检查剩余空间后重试。")); }
+            catch(Exception|OutOfMemoryError e) { send("fatal",JSONObject.quote("无法打开档案。请保留应用数据和原备份，检查剩余空间后重试。")); }
         });
         web.loadUrl(ORIGIN+"index.html");
+        // This timer only waits for the local scripts, not a large catalog.
+        root.postDelayed(()->{if(!ready&&!closed)webFailure();},20000);
+    }
+
+    private void webFailure(){
+        ready=false;closed=true;queued.clear();deferredPicker=null;
+        if(passwordDialog!=null)passwordDialog.dismiss();
+        if(web!=null){
+            if(web.getParent() instanceof ViewGroup)((ViewGroup)web.getParent()).removeView(web);
+            web.destroy();web=null;
+        }
+        LinearLayout page=new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);page.setGravity(Gravity.CENTER);
+        int pad=(int)(28*getResources().getDisplayMetrics().density);
+        page.setPadding(pad,pad,pad,pad);
+        TextView title=new TextView(this);title.setText("荣誉册暂时无法显示");title.setTextSize(22);
+        TextView text=new TextView(this);text.setTextSize(16);
+        text.setText("请重试。若仍无法打开，请在系统中启用或更新 Android System WebView 或 Chrome，再打开荣誉册。\n\n请保留应用和数据，不要卸载或清除存储。");
+        text.setPadding(0,pad,0,pad);
+        Button retry=new Button(this);retry.setText("重新打开");retry.setOnClickListener(v->recreate());
+        page.addView(title);page.addView(text);page.addView(retry);setContentView(page);
     }
 
     private WebResourceResponse resource(String url) {
@@ -175,6 +201,13 @@ public final class MainActivity extends Activity {
         ExpiryJob.update(this,book.list());
         send(name,new JSONObject().put("systemDark",systemDark()).put("health",health).put("preferences",book.settings()).put("packs",book.packages()).put("items",book.light()).put("message",msg).put("locked",lockSet()).put("notices",ExpiryJob.allowed(this)));
     }
+    private void refreshBackupReminder(){
+        if(ExpiryJob.prefs(this).getInt("backupInterval",0)<=0)return;
+        try{
+            ExpiryJob.backupStatus(this,book.health());
+            ExpiryJob.update(this,book.list());
+        }catch(Exception|OutOfMemoryError ignored){}
+    }
     private void failure(String msg) { send("error",JSONObject.quote(msg)); }
     private void problem(Throwable e, String fallback) { failure(errorText(e,fallback)); }
     private String errorText(Throwable e, String fallback) {
@@ -216,20 +249,27 @@ public final class MainActivity extends Activity {
         if(!ok){changing=false;return;}
         if(changing){
             changing=false;boolean enabled=!lockSet();
-            ExpiryJob.prefs(this).edit().putBoolean("lock",enabled).commit();
-            send("lock",String.valueOf(enabled));
+            SharedPreferences prefs=ExpiryJob.prefs(this);
+            // Do not report a changed lock setting before it is durable. A
+            // failed commit can still change the in-memory preference.
+            if(prefs.edit().putBoolean("lock",enabled).commit())send("lock",String.valueOf(enabled));
+            else{
+                prefs.edit().putBoolean("lock",!enabled).apply();
+                failure("应用锁设置未保存，请检查剩余空间后重试");
+            }
         }
         locked=false;guard.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
         deliverPending();
-        if(folderResult!=null){send("pdfFolderChange",JSONObject.quote(folderResult));folderResult=null;}
-        if(waitingPdfs!=null){
-            List<Uri> chosen=waitingPdfs;waitingPdfs=null;reviewPdfs(chosen);
-        }
+        deliverPicker();
         if(photoPermissionPending){photoPermissionPending=false;gallery.permissionResult();}
         if(ready)send("resumeDraft","null");
         if(passwordDialog!=null)passwordDialog.show();
         else if(backupUri!=null)askPassword(backupUri,backupKind);
         else offerBackup();
+    }
+    private void deliverPicker(){
+        if(closed||locked||!resumed||deferredPicker==null)return;
+        Runnable action=deferredPicker;deferredPicker=null;action.run();
     }
     private void authenticate(boolean toggle){
         if(prompting)return;
@@ -255,7 +295,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         super.onStop();
-        if(lockSet()&&!isFinishing()){
+        if(!closed&&lockSet()&&!isFinishing()){
             if(passwordDialog!=null)passwordDialog.hide();
             hideBook();
         }
@@ -266,7 +306,8 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onResume(){
-        super.onResume();resumed=true;offerBackup();
+        super.onResume();if(closed)return;
+        resumed=true;deliverPicker();offerBackup();
         if(locked&&!prompting)authenticate(false);
         else if(ready&&!locked){
             send("resumeDraft","null");
@@ -282,7 +323,6 @@ public final class MainActivity extends Activity {
         privateImport=b.getBoolean("privateImport");
     }
     private void setupLock(FrameLayout root){
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         guard=new LinearLayout(this);guard.setGravity(Gravity.CENTER);guard.setOrientation(LinearLayout.VERTICAL);
         guard.setBackgroundColor(Color.rgb(251,248,241));
@@ -301,12 +341,12 @@ public final class MainActivity extends Activity {
         final String ticket=Book.id();activeScans.put(id,ticket);
         final String actual;
         try{actual=Book.effective(shelf.get(id)).getString("id");}
-        catch(Exception err){if(activeScans.remove(id,ticket))scanError(id,batch);return;}
+        catch(Exception err){failedScan(id,ticket,batch);return;}
         recognition.execute(()->{
             if(closed||!ticket.equals(activeScans.get(id)))return;
             try{
                 String raw=shelf.withOriginal(actual,f->Media.recognize(getApplicationContext(),f,turn,page,fix));
-                String body=raw.substring(0,Math.min(raw.length(),15999));
+                String body=Book.limitedText(raw,Book.RAW_LIMIT);
                 JSONObject fields=Suggest.parse(body,hint);
                 jobs.execute(()->{
                     if(closed||shelf!=book||!activeScans.remove(id,ticket))return;
@@ -316,12 +356,25 @@ public final class MainActivity extends Activity {
                         if(!body.isEmpty())shelf.scan(id,fields,body,page);
                         JSONObject result=new JSONObject().put("id",id).put("fields",fields).put("raw",body)
                             .put("source",actual).put("page",page).put("turn",turn).put("fix",fix)
-                            .put("items",shelf.light()).put("health",shelf.health().put("interval",ExpiryJob.prefs(this).getInt("backupInterval",0)));
+                            .put("health",shelf.health().put("interval",ExpiryJob.prefs(this).getInt("backupInterval",0)));
+                        // The initial batch event already delivered every record.
+                        // Avoid one queued copy of the whole catalog per OCR result.
+                        if(batch)result.put("item",shelf.lightItem(id));
+                        else{
+                            result.put("items",shelf.light());
+                            ExpiryJob.backupStatus(this,result.getJSONObject("health"));
+                            ExpiryJob.update(this,shelf.list());
+                        }
                         send(batch?"reviewed":"scan",result);
-                    }catch(Exception e){scanError(id,batch);}
+                    }catch(Exception|OutOfMemoryError e){scanError(id,batch);}
                 });
-            }catch(Exception|LinkageError|OutOfMemoryError e){if(activeScans.remove(id,ticket))scanError(id,batch);}
+            }catch(Exception|LinkageError|OutOfMemoryError e){failedScan(id,ticket,batch);}
         });
+    }
+    private void failedScan(String id,String ticket,boolean batch){
+        // Report failure in the same order as success. Otherwise the worker
+        // can finish before the batch has registered its pending IDs.
+        jobs.execute(()->{if(!closed&&activeScans.remove(id,ticket))scanError(id,batch);});
     }
     private void scanError(String id,boolean batch){
         try{send("scanError",new JSONObject().put("id",id).put("batch",batch));}catch(Exception ignored){}
@@ -439,11 +492,11 @@ public final class MainActivity extends Activity {
                             if(!"image/jpeg".equals(bounds.outMimeType)||bounds.outWidth!=1080||bounds.outHeight<100||bounds.outHeight>10000)throw new IOException("长图生成失败");
                             posterBytes=bytes;launch(POSTER,null);break;
                         }
-                        case "register":send("register",book.register());break;
+                        case "register":send("register",book.register());refreshBackupReminder();break;
                         case "keep":book.draft(data);changed("kept","已保留草稿");break;
                         case "typing":{
                             JSONObject reply=new JSONObject().put("id",id).put("seq",data.optLong("seq"));
-                            try{book.draft(data);send("drafted",reply);}
+                            try{book.draft(data);send("drafted",reply);refreshBackupReminder();}
                             catch(Exception|OutOfMemoryError e){send("draftError",reply);}
                             break;
                         }
@@ -453,7 +506,7 @@ public final class MainActivity extends Activity {
                         case "releaseProof":previewBytes=null;previewToken="";break;
                         case "previewPage":{
                             try{
-                                List<JSONObject> list=records(data);
+                                List<JSONObject> list=Packet.records(book,data);
                                 int which=data.getInt("item"),page=data.getInt("page");
                                 boolean proof=data.optString("mode").equals("proof");
                                 int cap=Packet.budget(data,Packet.total(list,proof));
@@ -474,7 +527,7 @@ public final class MainActivity extends Activity {
                             extraId=data.optString("file");
                             launch(EXPORT,extraId.isEmpty()?Book.side(book.get(id),exportingBack):book.attachment(id,extraId));break;
                         case "doc":
-                            List<JSONObject> batch=records(data);
+                            List<JSONObject> batch=Packet.records(book,data);
                             if(data.toString().length()>145000)throw new IOException("页面过多，请分批保存");
                             String mode=data.getString("mode");
                             if(mode.matches("pdf|zip")||data.optBoolean("image")){
@@ -504,26 +557,6 @@ public final class MainActivity extends Activity {
                 }catch(Exception|OutOfMemoryError e){problem(e,"操作未完成，请检查存储空间后重试");}
             });
         }
-    }
-    private List<JSONObject> records(JSONObject opts)throws Exception{
-        JSONArray keys=opts.getJSONArray("ids");List<JSONObject> list=new ArrayList<>();
-        if(keys.length()<1)throw new IOException("请先选择档案");
-        String mode=opts.getString("mode");
-        if(!mode.matches("pdf|zip|proof|table|text|xlsx"))throw new IOException("格式无效");
-        if(opts.optBoolean("privateCopy")){
-            if(keys.length()!=1||!mode.equals("pdf"))throw new IOException("个人证件仅支持单份副本");
-            JSONObject row=book.get(keys.getString(0));
-            if(!row.optString("kind").equals("id")||row.optBoolean("review")||row.optLong("trashed")!=0||row.optBoolean("textOnly"))
-                throw new IOException("请先校对个人证件");
-            list.add(Book.side(row,opts.optBoolean("back")));return list;
-        }
-        for(int i=0;i<keys.length();i++){
-            JSONObject row=book.get(keys.getString(i));Word.check(row);
-            JSONObject shown=Book.effective(row);
-            if(opts.has("sources")&&!shown.getString("id").equals(opts.getJSONArray("sources").getString(i)))throw new IOException("选用的版本已变化，请重新预览");
-            list.add(shown);
-        }
-        return Packet.withIndex(list,opts);
     }
     private void launch(int kind,JSONObject r){
         runOnUiThread(()->{
@@ -635,7 +668,7 @@ public final class MainActivity extends Activity {
                     x.put("review",true);
                     if(hint.isEmpty())x.put("name","待整理 "+LocalDate.now()+" ("+(i+1)+")");
                     book.save(x);added++;ids.put(id);
-                }else{book.pin(x);send("draft",x);}
+                }else{book.pin(x);send("draft",x);refreshBackupReminder();}
                 scan(id,0,0,hint,batch,"");
             }catch(Exception e){if(!batch)throw e;book.discard();errors++;}
         }
@@ -693,10 +726,24 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int kind,int result,Intent data){
         super.onActivityResult(kind,result,data);
+        if(closed){
+            if(kind==PHOTO)clearCamera();
+            if(kind==BACKUP)clearBackup();
+            return;
+        }
         if(kind==AUTH){access(result==RESULT_OK);return;}
+        // A picker can return before credential verification completes. In
+        // particular, never write an unencrypted export just because it returned.
+        if(locked&&result==RESULT_OK){
+            deferredPicker=()->pickerResult(kind,result,data);
+            return;
+        }
+        pickerResult(kind,result,data);
+    }
+    private void pickerResult(int kind,int result,Intent data){
         if(kind==PDF_TREE){
             String message=result==RESULT_OK&&data!=null?pdfFolders.connect(data.getData()):"";
-            if(locked)folderResult=message;else send("pdfFolderChange",JSONObject.quote(message));
+            send("pdfFolderChange",JSONObject.quote(message));
             return;
         }
         Uri uri=data==null?null:data.getData();
@@ -710,7 +757,7 @@ public final class MainActivity extends Activity {
             if(kind==PHOTO)clearCamera();send("cancel","null");return;
         }
         if(kind==PDF_PICK){
-            if(locked)waitingPdfs=sources;else reviewPdfs(sources);
+            reviewPdfs(sources);
             return;
         }
         final String shot=kind==PHOTO?camera:null,original=exportId,back=backId,opts=exportOpts;
@@ -753,12 +800,14 @@ public final class MainActivity extends Activity {
                     }finally{posterBytes=null;}
                     send("done",JSONObject.quote("荣誉墙已保存为 JPG 长图"));
                 }else if(kind==DOC||kind==EXPORT){
+                    // Resolve before opening the destination in truncate mode.
+                    JSONObject settings=kind==DOC?new JSONObject(opts):null;
+                    List<JSONObject> items=kind==DOC?Packet.records(book,settings):null;
+                    JSONObject source=kind==EXPORT?(attached.isEmpty()?Book.side(book.get(original),second):book.attachment(original,attached)):null;
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
                         if(out==null)throw new IOException();
-                        if(kind==EXPORT)book.export(attached.isEmpty()?Book.side(book.get(original),second):book.attachment(original,attached),out);
+                        if(kind==EXPORT)book.export(source,out);
                         else{
-                            JSONObject settings=new JSONObject(opts);
-                            List<JSONObject> items=records(settings);
                             synchronized(rendering){
                                 if(settings.getString("mode").matches("pdf|zip"))Packet.write(out,items,settings,(x,n,cap)->Media.picture(book,x,n,settings,cap));
                                 else if(settings.getString("mode").equals("xlsx"))Ledger.write(out,items,settings);
@@ -780,10 +829,9 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy() {
-        closed=true;queued.clear();activeScans.clear();clearBackup();gallery.destroy();pdfFolders.destroy();pdfReview.close(null);waitingPdfs=null;
+        closed=true;queued.clear();activeScans.clear();clearBackup();gallery.destroy();pdfFolders.destroy();pdfReview.close(null);deferredPicker=null;
         if(passwordDialog!=null)passwordDialog.dismiss();
-        web.removeJavascriptInterface("MedalBook");
-        web.destroy();
+        if(web!=null){web.removeJavascriptInterface("MedalBook");web.destroy();}
         super.onDestroy();
     }
 }

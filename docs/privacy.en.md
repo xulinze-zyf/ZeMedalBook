@@ -1,6 +1,6 @@
 # ZeMedalBook privacy policy
 
-[简体中文](../PRIVACY.md) · Android version 4.3.1 · 25 December 2026
+[简体中文](../PRIVACY.md) · Android versions 4.3.1, 4.3.2-rc1, 4.3.2-rc2 and 4.3.2 · December 2026
 
 ZeMedalBook is maintained by Ze. The app distributed from this repository has no accounts, ads, analytics, remote crash reporting or online OCR. It does not request Android's internet permission. The developer cannot see, recover or erase the records on your phone remotely.
 

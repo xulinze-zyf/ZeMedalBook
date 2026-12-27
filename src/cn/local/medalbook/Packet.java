@@ -9,6 +9,33 @@ import java.nio.charset.StandardCharsets;
 /** Writes only flattened JPEG pixels into output containers. Never forwards a source PDF. */
 final class Packet {
     interface Render {Word.Picture get(JSONObject row,int page,int budget)throws Exception;}
+    // Resolve at preview time and again after the destination picker returns.
+    // A replacement side or revision must never inherit a previous page's masks.
+    static List<JSONObject> records(Book book,JSONObject opts)throws Exception{
+        JSONArray keys=opts.getJSONArray("ids"),sources=opts.optJSONArray("sources");
+        if(keys.length()<1)throw new IOException("请先选择档案");
+        if(sources==null||sources.length()!=keys.length())throw new IOException("请重新选择要导出的档案");
+        String mode=opts.getString("mode");
+        if(!mode.matches("pdf|zip|proof|table|text|xlsx"))throw new IOException("格式无效");
+        if(opts.optBoolean("privateCopy")){
+            if(keys.length()!=1||!mode.equals("pdf"))throw new IOException("个人证件仅支持单份副本");
+            JSONObject row=book.get(keys.getString(0));
+            if(!row.optString("kind").equals("id")||row.optBoolean("review")||row.optLong("trashed")!=0||row.optBoolean("textOnly"))
+                throw new IOException("请先校对个人证件");
+            JSONObject side=opts.optBoolean("back")?row.optJSONObject("back"):Book.effective(row);
+            if(side==null||!side.getString("id").equals(sources.optString(0)))
+                throw new IOException("证件页面已变化，请重新预览");
+            return Collections.singletonList(side);
+        }
+        List<JSONObject> list=new ArrayList<>();
+        for(int i=0;i<keys.length();i++){
+            JSONObject row=book.get(keys.getString(i));Word.check(row);
+            JSONObject shown=Book.effective(row);
+            if(!shown.getString("id").equals(sources.optString(i)))throw new IOException("选用的版本已变化，请重新预览");
+            list.add(shown);
+        }
+        return withIndex(list,opts);
+    }
     static List<JSONObject> withIndex(List<JSONObject> rows,JSONObject opts)throws Exception{
         if(!opts.optBoolean("index")||!"pdf".equals(opts.optString("mode"))||opts.optBoolean("privateCopy"))return rows;
         int pages=(rows.size()+15)/16,number=pages+1;
