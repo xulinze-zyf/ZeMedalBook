@@ -22,7 +22,7 @@
 - Book、DeviceKey 和 Seal 管理原件、预览及加密索引。应用的数据密钥由 [Android Keystore](https://developer.android.com/privacy-and-security/keystore) 中的密钥封装。持久文件使用分块 AES-256-GCM。备份单独使用随机盐、PBKDF2-HMAC-SHA256 和 600000 次迭代。预览、导入和识别过程中会短暂使用私有临时文件，正常结束后删除，异常中断在下次打开清理。提醒调度仅单独记录日期、提醒间隔和状态，无姓名或证件号码。此实现未经过独立安全审计。
 - ReaderEngine 实现文字检测、分行和 CTC 解码。Suggest 在手机本地建议字段。Android 15 或更高版本会尝试通过 [PdfRenderer.Page](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page) 取得 PDF 文字，无法读取时回退为图像识别。修正照片会生成预览，保留原始字节。OCR 对阴影、手写字、倾斜或复杂排版有局限。
 - Word 以原生表格和段落生成 DOCX。逐份证明材料选择附图时只取原件首页。Packet 将经过校正、遮挡、水印和压缩的页面以 JPEG 写入 PDF 或 ZIP，不保留源 PDF 的电子签名、表单或可搜索文本。
-- 本地桌面检查、浏览器界面回归、独立设备测试和安装包演练的覆盖范围见 [4.3.2 验证记录](verification-4.3.2.md)。真实手机的相机、指纹、长期后台调度和厂商文件选择器仍需单独验证。应用使用打包资源和系统 WebView。较早版本的测试结果见 [4.3.1 验证记录](verification-4.3.1.md)。
+- 本地桌面检查、浏览器界面回归、独立设备测试和安装包演练的覆盖范围见 [4.3.3 验证记录](verification-4.3.3.md)。真实手机的相机、指纹、长期后台调度和厂商文件选择器仍需单独验证。应用使用打包资源和系统 WebView。较早版本的测试结果见 [4.3.2 验证记录](verification-4.3.2.md)和 [4.3.1 验证记录](verification-4.3.1.md)。
 - 清单关闭系统自动备份，并在 `res/xml/data_extraction_rules.xml` 中为 Android 12 及以上分别排除云备份和设备迁移。此举是为了避免仅复制本机加密目录却缺少原设备密钥，参见 [Android 备份规则](https://developer.android.com/identity/data/autobackup)。换机请使用可在新设备验证并解密的 HBK。
 - 构建时从仓库根目录将 `LICENSE` 和 `THIRD_PARTY_NOTICES.md` 加入 APK。应用只通过固定列表读取本地许可文件，使用纯文本展示。
 
@@ -108,11 +108,14 @@ java -Xmx600m -cp $cp cn.local.medalbook.CapacityChecks
 java -cp $cp cn.local.medalbook.ExportSamples
 py -3 tests/check_exports.py
 node tests/EditorRegressionChecks.cjs
+node tests/ReliabilityChecks.cjs
 ~~~
+
+ReliabilityChecks 用虚构数据模拟相机退出、材料包保存失败和重试、导出时返回、跨页目录调序、归档检索以及首次备份。目录测试覆盖第 16、17 份互换。目录每页的条数由 Packet.withIndex、Media.contents 和前端的 tocSize 共同确定。修改目录排版时，请同步更新三处和跨页测试。浏览器测试核对交给原生层的参数，APK 演练另行核对最终 PDF。
 
 CapacityChecks 在 work/v48 下生成接近 24 MiB 的合成目录，核验超额编辑、重开、镜像重建、回收站、备份、异机缩略图重建和空库恢复。一次运行需要数百 MiB 本机存储。目录按 UTF-8 字节计量，原件大小另计。本机额外空间只按回收站时间戳的实际长度使用，最多 6 MiB。备份目录仍以 24 MiB 为限。
 
-Python 检查需要 python-docx、openpyxl、Pillow 和 pypdf。它会用独立读取器打开 15 份虚构的 DOCX、XLSX、PDF 和 ZIP，检查字段显示范围、编号、图像、方向及页码。浏览器检查依赖 Playwright 和 Chrome。实际分页需要用阅读器检查，特别是长标题和附图。请见[本次验证记录](verification-4.3.2.md)。
+Python 检查需要 python-docx、openpyxl、Pillow 和 pypdf。它会用独立读取器打开 15 份虚构的 DOCX、XLSX、PDF 和 ZIP，检查字段显示范围、编号、图像、方向及页码。浏览器检查依赖 Playwright 和 Chrome。实际分页需要用阅读器检查，特别是长标题和附图。请见[本次验证记录](verification-4.3.3.md)。
 
 ### 在 Android 模拟器验证
 
@@ -125,7 +128,7 @@ adb -s $serial install -r -t -g build/ZeMedalBook-DeviceChecks.apk
 adb -s $serial shell am instrument -w cn.local.medalbook.devicechecks/cn.local.medalbook.DeviceChecks
 ~~~
 
-核对结果中是否有 FAILED 0 和 INSTRUMENTATION_CODE: -1。测试使用本机系统服务、测试通知、虚构原件与 OCR 模型，另在 Android 的正则表达式环境中运行 FieldRegressionChecks。应用主体的相册、系统文件选择器、锁屏和覆盖升级仍需独立操作，详见[4.3.2 验证记录](verification-4.3.2.md)。
+核对结果中是否有 FAILED 0 和 INSTRUMENTATION_CODE: -1。测试使用本机系统服务、测试通知、虚构原件与 OCR 模型，另在 Android 的正则表达式环境中运行 FieldRegressionChecks。应用主体的相册、系统文件选择器、锁屏和覆盖升级仍需独立操作，详见[4.3.3 验证记录](verification-4.3.3.md)。
 
 ## 发布前检查
 

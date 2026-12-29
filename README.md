@@ -4,9 +4,9 @@
 
 在 Android 手机上整理奖状、证书和个人证件。拍照或导入 PDF 后，在本机识别并校对内容。需要交材料时，选好顺序就能导出一份清单或一套证明。
 
-[下载 v4.3.2 安装包](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.2)　·　[使用指南](docs/guide.md)　·　[隐私政策](PRIVACY.md)　·　[使用须知](DISCLAIMER.md)　·　[版本记录](CHANGELOG.md)
+[下载 v4.3.3 安装包](https://github.com/xulinze-zyf/ZeMedalBook/releases/tag/v4.3.3)　·　[使用指南](docs/guide.md)　·　[隐私政策](PRIVACY.md)　·　[使用须知](DISCLAIMER.md)　·　[版本记录](CHANGELOG.md)
 
-> **4.3.2** 修复了编辑后部分字段消失、较大的备份通过校验却无法恢复，以及翻页时遮挡框可能落在另一页的问题。升级前请用旧版另存并校验 HBK 备份。接近容量上限的备份请用 4.3.2 或后续兼容版本恢复。[查看升级与验证记录](docs/verification-4.3.2.md)
+> **4.3.3 可靠性修复版** 已支持找回刚拍的照片。调整材料顺序后，应用会清除受影响的目录遮挡，并请你重新核对。退出未保存的材料包或有遮挡的预览前会提示确认。首页补充了归档入口和首次备份引导。[查看升级与验证记录](docs/verification-4.3.3.md)
 
 | 档案首页 | 荣誉墙 | 求职材料包 |
 | :---: | :---: | :---: |
@@ -23,7 +23,7 @@
 
 ## 第一次使用
 
-1. 从 [Releases](https://github.com/xulinze-zyf/ZeMedalBook/releases) 下载 `ZeMedalBook-v4.3.2.apk`。若已安装旧版，请先导出并校验加密备份，再直接覆盖安装。请勿卸载或清除旧版数据。
+1. 从 [Releases](https://github.com/xulinze-zyf/ZeMedalBook/releases) 下载所需版本的 APK。若已安装旧版，请先导出并校验加密备份，再直接覆盖安装。请勿卸载或清除旧版数据。
 2. 在首页点「添加」。选照片可用「从相册选择」。选 PDF 可用「选择 PDF → 添加文件夹」，也可以用「系统选文件」临时导入。
 3. 核对识别结果并保存。打开「我的」设置应用锁和备份提醒。OCR 可能识别错字或漏字，请重点核对姓名、编号和有效期。
 
@@ -45,7 +45,7 @@
 
 构建产物为 `build/MedalBook.apk`。首次本机构建会生成独立签名，不能直接覆盖发布版。发布签名及密码不在仓库中。
 
-[构建与测试说明](docs/development.md) · [4.3.2 验证记录和真机待测项](docs/verification-4.3.2.md) · [4.3.1 验证记录](docs/verification-4.3.1.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
+[构建与测试说明](docs/development.md) · [4.3.3 验证记录和真机待测项](docs/verification-4.3.3.md) · [4.3.2 验证记录](docs/verification-4.3.2.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
 
 ## 许可 / License
 

@@ -1,6 +1,19 @@
 /* Paper, gold and burgundy share the palette of the original album. */
 .packentry,.healthbox,.noPhoto,.emptybag{display:flex;align-items:center;gap:13px;border-radius:17px;border:1px solid var(--line);background:var(--white);padding:14px 16px;text-align:left}
 .packentry{width:100%;justify-content:flex-start;margin:14px 0 8px;padding:11px 13px}
+#firstBackup{padding:13px 14px 2px;margin:14px 0 8px;background:var(--white);border:1px solid var(--line);border-radius:17px}
+#firstBackup>div{display:flex;align-items:center;gap:8px;color:var(--wine);font-size:15px}
+#firstBackup p{color:var(--ink2);font-size:13px;line-height:1.65;margin:6px 0 1px}
+#firstBackup .link{padding:0;min-height:44px;font-size:14px}
+#firstBackup .link:last-child{margin-left:auto;color:var(--ink2);font-weight:400;font-size:13px}
+.intro>.link{margin-top:10px}
+.intro>.link+.privacy{margin-top:3px}
+#exitPrompt{position:fixed;z-index:18;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;padding:16px;background:#21171488}
+#exitPrompt section{width:100%;max-width:410px;max-height:90vh;overflow:auto;padding:22px 18px;background:var(--paper);color:var(--ink);border-radius:22px;box-shadow:0 12px 46px #21171430}
+#exitPrompt h2{font-size:19px;margin:0 0 8px}
+#exitPrompt p{font-size:14px;line-height:1.75;color:var(--ink2);margin:0}
+#exitPrompt .actions button{font-size:15px;padding:0 6px}
+#exitPrompt button:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
 .packentry>i{display:grid;place-items:center;width:39px;height:39px;border-radius:12px;background:#f8eddb;color:#995c1c}
 .packentry>svg{color:#927366}.packentry span,.healthbox span{flex:1}
 .packentry b{font-size:15px}.packentry small,.healthbox small,.files small,.compare small,.emptybag small{display:block;font-weight:400;color:#856f5c;font-size:12px;margin-top:4px;line-height:1.5}

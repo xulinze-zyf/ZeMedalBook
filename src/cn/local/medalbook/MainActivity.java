@@ -668,7 +668,12 @@ public final class MainActivity extends Activity {
                     x.put("review",true);
                     if(hint.isEmpty())x.put("name","待整理 "+LocalDate.now()+" ("+(i+1)+")");
                     book.save(x);added++;ids.put(id);
-                }else{book.pin(x);send("draft",x);refreshBackupReminder();}
+                }else{
+                    book.pin(x);
+                    // Only the live editor needs to know that the camera may not keep another copy.
+                    if(shot!=null)x.put("fromCamera",true);
+                    send("draft",x);refreshBackupReminder();
+                }
                 scan(id,0,0,hint,batch,"");
             }catch(Exception e){if(!batch)throw e;book.discard();errors++;}
         }

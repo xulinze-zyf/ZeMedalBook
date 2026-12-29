@@ -70,7 +70,13 @@ async function run(width){
   await p.evaluate(()=>{dismiss();bundleEditor(packs[0]);});
   await click('packSave');await click('confirmPackSave');
   ok(await p.evaluate(()=>actions.filter(x=>x.action==='pack').length===1&&actions.find(x=>x.action==='pack').ids.length===2),'explicit save');
-  await p.evaluate(()=>{busy.hidden=true;home();library()});
+  ok(await p.evaluate(()=>!busy.hidden&&packEdit&&!!$('[data-do=confirmPackSave]')),'keep the editor until storage replies');
+  await p.evaluate(()=>{
+   const {id,name,ids}=actions.find(x=>x.action==='pack');
+   receive('packs',{items,packs:[{id,name,ids}],health:{},message:'材料包已保存'});
+  });
+  ok(await p.evaluate(()=>busy.hidden&&!packEdit&&!!$('[data-do=openPack]')),'saved bundle returns to the pack menu');
+  await click('dismiss');await p.evaluate(()=>library());
   await click('choose');await click('selectAll');
   ok(await p.evaluate(()=>chosen.size===2),'only visible public records allowed');
   await p.fill('#query','不匹配的词');

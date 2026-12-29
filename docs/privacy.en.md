@@ -1,6 +1,6 @@
 # ZeMedalBook privacy policy
 
-[简体中文](../PRIVACY.md) · Android versions 4.3.1, 4.3.2-rc1, 4.3.2-rc2 and 4.3.2 · December 2026
+[简体中文](../PRIVACY.md) · Android versions 4.3.1, 4.3.2-rc1, 4.3.2-rc2, 4.3.2 and 4.3.3 · December 2026
 
 ZeMedalBook is maintained by Ze. The app distributed from this repository has no accounts, ads, analytics, remote crash reporting or online OCR. It does not request Android's internet permission. The developer cannot see, recover or erase the records on your phone remotely.
 
@@ -13,6 +13,8 @@ ZeMedalBook is maintained by Ze. The app distributed from this repository has no
 ## Permissions and other services
 
 The gallery requests access when you choose to browse photos. Android 8–12L uses a broader storage permission for image queries. Later versions use photo permissions including partial access where available. You can revoke access in Android settings or use the system file picker instead. The system camera receives temporary access to the photo destination.
+
+In 4.3.3, once a new camera capture reaches the review screen, you can keep it as a draft or move it to the trash. Photos in the trash stay on the device until you restore or permanently delete them. The app excludes them from HBK backups.
 
 Selecting a PDF folder gives the app ongoing read access to that folder and its subfolders. Remove the grant from the PDF browser's management screen. Revoking a grant leaves imports and originals intact. Notifications use generic wording, without names or certificate numbers. Boot permission lets scheduled reminders survive restarts. Notifications can be disabled.
 

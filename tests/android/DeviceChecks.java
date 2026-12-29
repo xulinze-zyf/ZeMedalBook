@@ -40,6 +40,7 @@ public final class DeviceChecks extends Instrumentation {
             if(!"cn.local.medalbook.devicechecks".equals(context.getPackageName()))throw new AssertionError("wrong test package");
             root=Files.createTempDirectory(context.getCacheDir().toPath(),"synthetic-").toFile();
             test("image",this::images);
+            test("recover captured draft",this::captureRecovery);
             test("EXIF",this::orientation);
             test("pdf",this::pdf);
             test("export source",this::sourceSelection);
@@ -259,6 +260,35 @@ public final class DeviceChecks extends Instrumentation {
         if(Build.VERSION.SDK_INT>=35){
             String text=b.withOriginal(id,f->Media.recognize(context,f,0,1,""));
             check(text.contains("Synthetic example page 2"),"embedded text from selected PDF page");
+        }
+    }
+    private void captureRecovery()throws Exception{
+        byte[] shot=image("jpg");
+        for(boolean personal:new boolean[]{false,true}){
+            File dir=new File(root,personal?"private-shot":"award-shot");
+            Book b=open(dir);
+            JSONObject draft=b.stage(new ByteArrayInputStream(shot))
+                .put("kind",personal?"id":"award").put("privateImport",personal);
+            String id=draft.getString("id");
+            b.pin(draft);
+            draft.put("fromCamera",true).put("name","未完成的拍照草稿");
+            b.draft(draft);
+            b.state(id,"trash");
+            b.scan(id,new JSONObject().put("name","迟到的识别结果"),"不应写入");
+            Book reopened=open(dir);
+            JSONObject trashed=reopened.get(id);
+            check(trashed.optLong("trashed")>0&&trashed.optBoolean("review"),"captured draft survives restart in trash");
+            check(!trashed.has("fromCamera")&&!trashed.has("raw"),"camera origin is transient and a late scan is ignored");
+            check(reopened.health().getInt("count")==0,"trash excluded from backup count");
+            reopened.state(id,"undo");
+            Book restored=open(dir);
+            JSONObject row=restored.get(id);
+            check(row.optLong("trashed")==0&&row.optBoolean("review")&&Book.sensitiveOutput(row),"restored shot returns to protected review");
+            check(row.getJSONObject("writing").getString("name").equals("未完成的拍照草稿"),"camera draft edits retained");
+            check(row.optBoolean("privateImport")==personal,"camera privacy flag retained");
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            restored.export(row,out);
+            check(Arrays.equals(shot,out.toByteArray()),"camera source byte for byte after trash and recovery");
         }
     }
     private void sourceSelection()throws Exception{

@@ -73,7 +73,7 @@ function sheet(title,content){
  <div class="title"><h2>${title}</h2><button class="iconbtn" data-do="dismiss" aria-label="关闭">${icon('close')}</button></div>${content}</section>`;
  overlay.hidden=false;document.body.style.overflow='hidden';
 }
-function dismiss(){pdfPicker.close();closeExtra();overlay.hidden=true;overlay.innerHTML='';document.body.style.overflow=(albumPicker.active()||pdfBrowser.active())?'hidden':'';}
+function dismiss(){closeExitPrompt();pdfPicker.close();closeExtra();overlay.hidden=true;overlay.innerHTML='';document.body.style.overflow=(albumPicker.active()||pdfBrowser.active())?'hidden':'';}
 function confirmAction(title,desc,id,ok){
  sheet(title,`<p>${desc}</p><div class="actions"><button class="secondary" data-do="dismiss">取消</button><button class="danger" data-do="${id}">${ok}</button></div>`);
 }
@@ -198,7 +198,8 @@ function titlebar(name,btn){
 function nav(on){
  return `<nav class="tabs">${[['home','home','首页'],['library','folder','档案'],['add','add','添加'],['stats','chart','统计'],['me','settings','我的']].map(([id,ico,name])=>`<button class="${on===id?'active':''}" data-do="${id}"><span>${icon(ico,id==='add'?24:21)}</span>${name}</button>`).join('')}</nav>`;
 }
-function reset(){filter='all';query='';extra={};order=0;stripScroll=0;choosing=false;chosen.clear();}
+let collectionOrigin=null;
+function reset(){filter='all';query='';extra={};order=0;stripScroll=0;choosing=false;chosen.clear();collectionOrigin=null;}
 function next(which,html,scroll=0){
  page=which;screenEl.innerHTML=html;fit();window.scrollTo(0,scroll);
 }
@@ -221,6 +222,13 @@ function card(x){
  ${choosing?(hidden?'':`<span class="tick">${on?icon('check',17):''}</span>`):x.trashed||x.review?'':starBtn(x)}</article>`;
 }
 function section(name,action,label){return `<div class="subhead"><h2>${name}</h2>${action?act(action,label,'right'):''}</div>`;}
+function firstBackup(){
+ if(health.time||health.damaged||health.mirrorUnavailable||prefs.backupGuideAfter>Date.now())return '';
+ return `<div id="firstBackup">
+ <div>${icon('archive',20)}<b>在这台手机上首次备份</b></div>
+ <p>换机前请把加密备份另存到其他设备，密码分开保管。</p>
+ <div>${act('backup','导出加密备份')}${act('laterBackup','7 天后再提示')}</div></div>`;
+}
 function home(scroll=0){
  clearTimeout(draftTimer);editing=null;selected='';reset();
  const all=active(),count=key=>all.filter(x=>matches(x,key)).length;
@@ -229,9 +237,21 @@ function home(scroll=0){
  let body=titlebar('荣誉册',act('backupMenu',pendingBackup,'archive','','backup'));
  if(health.mirrorUnavailable)body+='<div class="home" style="padding-bottom:6px">'+act('backupMenu','本机目录副本未更新，请另存备份并检查空间','archive','','notice')+'</div>';
  if(health.damaged)body+='<div class="home" style="padding-bottom:6px">'+act('audit','有 '+health.damaged+' 个文件需要检查','restore','','notice')+'</div>';
- if(!all.length){
+ if(!all.length&&items.length){
+  const archived=items.filter(x=>matches(x,'archived')).length,trash=items.length-archived;
+  const mixed=archived>0&&trash>0;
+  const label=mixed?'已归档与回收站':archived?'全部档案已归档':'档案都在回收站';
+  const status=mixed?'档案':archived?'已归档':'可恢复';
+  body+=`<section class="home">
+  <div class="banner"><div><div class="kicker">${label}</div><div class="stats"><strong>${items.length}</strong> 份${status}</div></div>${medal(true)}</div>
+  ${archived?option('archived','folder','查看已归档','共 '+archived+' 份，可搜索或取消归档'):''}
+  ${trash?option('trash','trash','查看回收站','共 '+trash+' 份，可恢复，不参与备份'):''}
+  ${archived?firstBackup():''}
+  <div class="start">${act('add','添加新档案','add','','primary')}</div></section>`;
+ }else if(!all.length){
   body+=`<section class="intro"><img class="art" src="album.svg" alt="奖状与收藏夹"><h2>收好你的每一份证明</h2><p>从第一张奖状，到毕业证和职业资格证</p>
   <div class="start">${act('gallery','从相册选择','image','','primary')}<div class="startMore pdfSources">${act('photo','拍照','camera','','secondary')}${act('pdfPick','选 PDF','file','','secondary')}${act('pick','系统文件','','','secondary')}</div></div>
+  ${act('restore','从旧手机备份恢复','restore')}
   <div class="privacy">${icon('lock',14)}本机加密保存，支持离线识别</div></section>`;
  }else{
  body+=`<section class="home">
@@ -239,6 +259,7 @@ function home(scroll=0){
  <div class="quick">${[['award','奖状','award'],['cert','证书','file'],['id','证件','id']].map(([key,name,ic])=>`<button data-do="group" data-key="${key}">${icon(ic,22)}<span>${name} <b>${count(key)}</b></span></button>`).join('')}</div>
  ${pending?act('group',pending+' 份新档案待校对','scan','review','notice'):''}
  ${ending.length?act('group',ending.length+' 份档案即将到期或已过期','time','expiring','notice'):''}
+ ${firstBackup()}
  <button class="packentry" data-do="packs" ${prefs.hidePacks?'hidden':''}><i>${icon('folder',21)}</i><span><b>我的材料包</b><small>${packs.length?'已保存 '+packs.length+' 个组合，可直接导出':'组合常用档案，按需导出'}</small></span>${icon('right',17)}</button>
  ${prefs.hideWall?'':wallButton()}
  ${section('最近添加','library','全部档案')}<div class="grid">${ordered(all).slice(0,6).map(card).join('')}</div>
@@ -291,7 +312,8 @@ function library(scroll=0){
 function showCards(){
  const found=rows();
  $('#result').textContent=groups[filter]+'  ·  '+found.length;
- $('.grid').innerHTML=found.map(card).join('')||`<div class="noresult">${icon('folder',36)}<p>这里还没有符合条件的档案</p>${act(choosing?'clearSelectionFilter':'library','查看全部档案')}</div>`;
+ const tryArchive=!found.length&&!choosing&&filter==='all'&&query.trim()&&items.some(x=>matches(x,'archived'));
+ $('.grid').innerHTML=found.map(card).join('')||`<div class="noresult">${icon('folder',36)}<p>这里还没有符合条件的档案</p>${tryArchive?'<div>'+act('archived','在已归档中搜索','search')+'</div>':''}${act(choosing?'clearSelectionFilter':'library','查看全部档案')}</div>`;
  if(choosing){
   const visible=new Set(found.map(x=>x.id));
   for(const id of chosen)if(!availableInPack(byId(id)))chosen.delete(id);
@@ -318,6 +340,20 @@ function filters(){
  const type=$('#q-type');type.value=typeNames[extra.kind]||'';
 }
 function group(k){reset();filter=k;library();}
+function openCollection(k){
+ const origin={page,query,extra,order,scroll:window.scrollY};
+ reset();collectionOrigin=origin;filter=k;
+ if(origin.page==='library')query=origin.query;
+ library();
+}
+function leaveCollection(){
+ const from=collectionOrigin;
+ reset();
+ if(from&&from.page==='home')home(from.scroll);
+ else if(from&&from.page==='library'){
+  query=from.query;extra=from.extra;order=from.order;library(from.scroll);
+ }else me();
+}
 function refreshScanCard(id){
  if(page!=='library'&&page!=='home')return;
  const x=byId(id),onHome=page==='home';
@@ -691,11 +727,11 @@ function me(){
  ${line('audit','check','检查本机文件','验证加密原件、背面、附件和缩略图')}
  ${line('archived','folder','已归档','共 '+items.filter(x=>matches(x,'archived')).length+' 份，不在首页展示')}
  ${line('trash','trash','回收站','共 '+items.filter(x=>x.trashed).length+' 份，可恢复或永久删除')}
- ${line('about','file','关于荣誉册','ZeMedalBook 4.3.2 · 隐私与许可')}</section>`+nav('me'));
+ ${line('about','file','关于荣誉册','ZeMedalBook 4.3.3 · 隐私与许可')}</section>`+nav('me'));
 }
 const noticeNames={project:'MITNC-1.0',components:'组件和模型来源',paddle:'PaddleOCR',rapid:'RapidOCR',runtime:'ONNX Runtime',notices:'第三方版权声明'};
 function about(){
- sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.2 · © 2026 Ze</small></div></div>
+ sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.3 · © 2026 Ze</small></div></div>
  <p>在手机上收好每一份荣誉。无需注册，文字识别在本机完成。</p>
  ${option('privacyInfo','lock','隐私政策','权限、文件存储、删除与反馈')}
  ${option('usageInfo','check','使用须知','换机、备份、识别与导出风险')}
@@ -704,7 +740,7 @@ function about(){
 }
 function infoPage(privacy){
  sheet(privacy?'隐私政策':'使用须知',`<div class="zeInfo">${privacy?`
- <small>荣誉册 4.3.2 · 2026 年 12 月</small>
+ <small>荣誉册 4.3.3 · 2026 年 12 月</small>
  <h3>谁能看到档案</h3><p>应用不申请联网权限，不设账号、广告或分析服务。导入的原件、预览、识别文字、字段和草稿在本机加密保存。解锁手机的人可能看到档案，建议在「我的」开启应用锁。</p>
  <h3>相册、相机和文件夹</h3><p>相册权限用于显示可访问照片、缩略图和月份。也可点「系统文件」单独选取。拍照调用系统相机。PDF 文件夹只在你授权后读取，包括子文件夹。仅确认导入的文件会收录。</p>
  <p>可在系统设置撤销相册权限，或在「选择 PDF → 管理」移除文件夹授权。撤销不会删除已导入副本。所选云盘、输入法和系统相机按各自设置处理数据。</p>
@@ -803,8 +839,9 @@ function discard(){
 }
 window.goBack=function(){
  if(!busy.hidden)return true;
- if(viewer)viewer.close();
- else if(!overlay.hidden)dismiss();
+ if(exitPrompt)closeExitPrompt();
+ else if(viewer)viewer.close();
+ else if(!overlay.hidden)requestDismiss();
  else if(pdfBrowser.active())pdfBrowser.back();
  else if(albumPicker.active())albumPicker.back();
  else if(page==='edit'){
@@ -814,7 +851,7 @@ window.goBack=function(){
  }else if(page==='detail')returnTo();
  else if(page==='wall')leaveWall();
  else if(page==='library'&&choosing){chosen.clear();choosing=false;library(window.scrollY);}
- else if(page==='library'&&['trash','archived'].includes(filter))me();
+ else if(page==='library'&&['trash','archived'].includes(filter))leaveCollection();
  else if(page==='library'&&(query||filter!=='all'||Object.values(extra).some(Boolean))){reset();library();}
  else if(['stats','library','me'].includes(page))home();
  else return false;
@@ -823,7 +860,12 @@ window.goBack=function(){
 
 document.addEventListener('click',e=>{
  if(!busy.hidden)return;
- const b=e.target.closest('[data-do]');if(!b){if(e.target===overlay)dismiss();return;}
+ const b=e.target.closest('[data-do]');
+ if(exitPrompt){
+  if(e.target===exitPrompt.el||b&&exitPrompt.el.contains(b))closeExitPrompt(!!b&&b.dataset.do==='confirmExit');
+  return;
+ }
+ if(!b){if(e.target===overlay)requestDismiss();return;}
  const a=b.dataset.do,k=b.dataset.key,id=selected;
  if(a.startsWith('shelf')){pdfBrowser.action(a,k);return;}
  switch(a){
@@ -832,7 +874,7 @@ document.addEventListener('click',e=>{
  case 'me':me();break;
  case 'stats':growthStage='';stats();break;
  case 'back':window.goBack();break;
- case 'dismiss':dismiss();break;
+ case 'dismiss':requestDismiss();break;
  case 'reload':case 'lock':case 'notices':send(a);break;
  case 'about':about();break;
  case 'privacyInfo':case 'usageInfo':infoPage(a==='privacyInfo');break;
@@ -852,6 +894,7 @@ document.addEventListener('click',e=>{
  case 'pick':case 'photo':case 'backup':case 'restore':dismiss();send(a);break;
  case 'backPick':case 'backPhoto':dismiss();send(a==='backPick'?'pick':'photo',{back:id});break;
  case 'backupMenu':backupMenu();break;
+ case 'laterBackup':savePrefs({backupGuideAfter:Date.now()+7*86400000});home(window.scrollY);break;
  case 'detail':detail(k);break;
  case 'star':send('star',{id:k},'正在更新收藏…');break;
  case 'choose':chosen.clear();choosing=!choosing;library(window.scrollY);break;
@@ -878,7 +921,7 @@ document.addEventListener('click',e=>{
  case 'order':sheet('排序方式',['最近添加','签发日期','名称排序','到期时间','获奖级别'].map((s,i)=>act('sort',s,order===i?'check':'',String(i),'option')).join(''));break;
  case 'sort':order=Number(k);dismiss();library();break;
  case 'group':group(k);break;
- case 'archived':case 'trash':group(a);break;
+ case 'archived':case 'trash':openCollection(a);break;
  case 'reveal':zoom();break;
  case 'number':{
    const x=current(),n=$('#serial');n.textContent=n.textContent===x.number?'•••• '+(x.number.length>6?x.number.slice(-4):''):x.number;
@@ -896,6 +939,7 @@ document.addEventListener('click',e=>{
  case 'raw':send('raw',{id},'正在读取识别原文…');break;
  case 'save':save();break;
  case 'discard':{
+   if(isNew&&editing.fromCamera){leaveEditor();break;}
    clearTimeout(draftTimer);dismiss();
    send('abandon',{id,drop:isNew},'正在清理草稿…');
    break;
