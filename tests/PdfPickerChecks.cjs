@@ -79,6 +79,12 @@ async function run(width){
   await p.fill('#pdfSearch','无匹配结果');ok(await p.locator('.pdfNone').isVisible(),'clear no results');
   await p.fill('#pdfSearch','');
   await button('pdfZoom').click();ok((await p.locator('.viewer img').getAttribute('src')).endsWith('/0/large'),'preview first page');
+  ok(await p.locator('#counter').innerText()==='1 / 4','blocked files not previewed');
+  await click('next');
+  ok((await p.locator('.viewer img').getAttribute('src')).endsWith('/1/large'),'switch PDF from system review');
+  await p.locator('.photoChoose').click();ok(await input(1).isChecked(),'can include a PDF from preview');
+  await p.locator('.photoChoose').click();
+  await p.keyboard.press('ArrowLeft');ok(await p.locator('#counter').innerText()==='1 / 4','keyboard previous document');
   await back();ok(!await input(1).isChecked(),'preview preserves choices');
   await p.evaluate(()=>window.cancelNext=true);await click('pdfMore');await ready();
   ok(await input(2).isChecked()&&!await input(0).isChecked(),'cancel more preserved choices');

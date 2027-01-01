@@ -74,7 +74,10 @@ public final class MainActivity extends Activity {
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(false);
-        settings.setTextZoom(100);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setTextZoom(Math.round(100*getResources().getConfiguration().fontScale));
         web.addJavascriptInterface(new Bridge(),"MedalBook");
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){ return true; }
@@ -92,6 +95,7 @@ public final class MainActivity extends Activity {
                 File[] old=temp.listFiles();
                 if(old!=null)for(File f:old)if(f.getName().endsWith(".tmp"))f.delete();
                 book=new Book(dir,temp,Media::preview,DeviceKey.get(this,dir));
+                book.progress(this::backupProgress);
                 File[] shots = getCacheDir().listFiles();
                 if (shots!=null) for (File f:shots) {
                     if (f.getName().matches("camera-[a-f0-9]{32}[.]jpg") &&
@@ -156,6 +160,20 @@ public final class MainActivity extends Activity {
         return new WebResourceResponse("text/plain","UTF-8",404,"Missing",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
     }
 
+    private long lastProgress;
+    private String lastStage="";
+    // Only the storage executor calls this. Leave the UI queue free while locked.
+    private void backupProgress(String label,long done,long total){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(label.equals(lastStage)&&done<total&&now-lastProgress<240)return;
+        lastProgress=now;lastStage=label;
+        boolean counting="加密档案".equals(label)||"核对档案".equals(label)||"修复文件".equals(label);
+        String detail=total<=0?"…":counting?"  "+done+" / "+total:"  "+(done*100/total)+"%";
+        final String message=JSONObject.quote("正在"+label+detail);
+        runOnUiThread(()->{
+            if(!closed&&ready&&!locked)web.evaluateJavascript("window.receive('storageProgress',"+message+");",null);
+        });
+    }
     private void send(String name, Object data) {
         final String js="window.receive("+JSONObject.quote(name)+",JSON.parse("+JSONObject.quote(String.valueOf(data))+"));";
         runOnUiThread(()->{
@@ -191,6 +209,8 @@ public final class MainActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){
         super.onConfigurationChanged(config);
+        if(web!=null)web.getSettings().setTextZoom(Math.round(100*config.fontScale));
+        send("fontScale",Float.toString(config.fontScale));
         send("systemTheme",String.valueOf(systemDark()));
     }
     private void changed(String name,String msg) throws Exception {
@@ -199,7 +219,10 @@ public final class MainActivity extends Activity {
         health.put("interval",interval);
         ExpiryJob.backupStatus(this,health);
         ExpiryJob.update(this,book.list());
-        send(name,new JSONObject().put("systemDark",systemDark()).put("health",health).put("preferences",book.settings()).put("packs",book.packages()).put("items",book.light()).put("message",msg).put("locked",lockSet()).put("notices",ExpiryJob.allowed(this)));
+        // A restore may only change preferences. Always resume the local queue, never one from a backup.
+        boolean resume="init".equals(name)||"restored".equals(name);
+        send(name,new JSONObject().put("reviewPosition",resume?book.reviewPosition():null)
+                .put("fontScale",(double)getResources().getConfiguration().fontScale).put("systemDark",systemDark()).put("health",health).put("preferences",book.settings()).put("packs",book.packages()).put("items",book.light()).put("message",msg).put("locked",lockSet()).put("notices",ExpiryJob.allowed(this)));
     }
     private void refreshBackupReminder(){
         if(ExpiryJob.prefs(this).getInt("backupInterval",0)<=0)return;
@@ -468,11 +491,23 @@ public final class MainActivity extends Activity {
                             if(n>0)runOnUiThread(()->checkNotice());break;
                         }
                         case "applyRestore":{
-                            int count=book.applyRecovery(data.getJSONArray("accept"),data.optBoolean("repair",true));
-                            changed("restored",(count>0?"已恢复 "+count+" 份档案":book.repaired>0?"":"已恢复材料包")+(book.repaired>0?(count>0?"，":"")+"已修复 "+book.repaired+" 个文件":""));break;
+                            int previous=book.packages().length();
+                            int count=book.applyRecovery(data.getJSONArray("accept"),data.optBoolean("repair",true),data.optBoolean("restorePreferences",false));
+                            List<String> result=new ArrayList<>();
+                            if(count>0)result.add("已恢复 "+count+" 份档案");
+                            if(book.packages().length()>previous)result.add("已恢复材料包");
+                            if(book.repaired>0)result.add("已修复 "+book.repaired+" 个文件");
+                            if(book.preferencesApplied)result.add("已恢复个人偏好");
+                            if(book.preferencesFailed)result.add("个人偏好未写入，请检查本机存储");
+                            changed("restored",result.isEmpty()?"本机资料未变":android.text.TextUtils.join("，",result));break;
                         }
                         case "cancelRestore":book.cancelRecovery();break;
-                        case "prefs":book.settings(data);send("prefs",book.settings());break;
+                        case "prefs":{
+                            book.settings(data);
+                            JSONObject state=book.health().put("interval",ExpiryJob.prefs(MainActivity.this).getInt("backupInterval",0));
+                            ExpiryJob.backupStatus(MainActivity.this,state);
+                            send("prefs",new JSONObject().put("preferences",book.settings()).put("health",state));break;
+                        }
                         case "audit":send("audit",book.audit(data.optBoolean("rebuild"),data.optBoolean("localRepair")).put("items",book.light()));break;
                         case "undoTag":book.undoTag();changed("untagged","已撤销本次标签修改");break;
                         case "activate":book.activate(id,data.getString("file"),data);changed("side","当前版本已更新，材料包同步生效");break;
@@ -536,6 +571,21 @@ public final class MainActivity extends Activity {
                             }
                             exportOpts=data.toString();launch(DOC,data);break;
                         case "cancelScan":activeScans.remove(id);break;
+                        case "reviewPosition":
+                            try{book.reviewPosition(data);}
+                            catch(Exception e){send("reviewPositionError","{}");}
+                            break;
+                        case "reviewEvidence":{
+                            JSONObject row=book.get(id);
+                            String raw=Book.reviewText(row);
+                            if(raw.isEmpty()||row.optInt("scanPage",0)!=data.optInt("page",-1)||
+                               row.optLong("scanned")!=data.optLong("scanned",-1))
+                                throw new IOException("没有本页识别记录，可重新识别");
+                            JSONObject fields=Suggest.parse(raw,"");
+                            send("reviewEvidence",new JSONObject().put("id",id).put("raw",raw).put("fields",fields)
+                                    .put("page",row.optInt("scanPage",0)).put("scanned",row.optLong("scanned")));
+                            break;
+                        }
                         case "scan":scan(id,data.optInt("turn"),data.optInt("page"),"",false,data.optString("fix"));break;
                         case "raw":{
                             JSONObject row=book.get(id);
@@ -677,6 +727,9 @@ public final class MainActivity extends Activity {
                 scan(id,0,0,hint,batch,"");
             }catch(Exception e){if(!batch)throw e;book.discard();errors++;}
         }
+        if(batch&&added>0)try{
+            book.reviewPosition(new JSONObject().put("ids",ids).put("at",ids.getString(0)));
+        }catch(Exception ignored){send("reviewPositionError","{}");}
         if(batch){JSONObject h=book.health().put("interval",ExpiryJob.prefs(this).getInt("backupInterval",0));ExpiryJob.backupStatus(this,h);ExpiryJob.update(this,book.list());send("batch",new JSONObject().put("items",book.light()).put("health",h).put("ids",ids)
             .put("message","已收录 "+added+" 份，跳过重复 "+duplicates+" 份，失败 "+errors+" 份"));}
     }
@@ -781,8 +834,8 @@ public final class MainActivity extends Activity {
                         public InputStream read()throws Exception{return MainActivity.this.read(uri);}
                     });
                     JSONObject state=book.health();
-                    boolean more=state.optInt("dirty")>0||state.optInt("removed")>0||state.optBoolean("packages");
-                    changed("health",more?"备份校验通过，生成后有新改动待备份":"已导出并校验加密备份");
+                    boolean more=state.optInt("dirty")>0||state.optInt("removed")>0||state.optBoolean("packages")||state.optBoolean("options");
+                    changed("health",ready.preferencesSkipped?"档案已备份并校验，个人偏好未能写入备份":more?"备份校验通过，生成后有新改动待备份":"已导出并校验加密备份");
                 }catch(Exception|OutOfMemoryError e){problem(e,"备份未完成，请保留旧备份并检查保存位置和空间");}
                 finally{ready.close();}
             });

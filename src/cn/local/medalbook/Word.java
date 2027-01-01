@@ -95,8 +95,8 @@ final class Word {
         return Math.max(1,(units+2*columns-1)/(2*columns));
     }
     private static String picture(int i,Picture p,int textPoints){
-        // The section has 648 pt of usable height. Budget for the image
-        // paragraph and keep a readable minimum on unusually long records.
+        // Keep a conservative 648 pt picture budget within A4's 697.9 pt text area.
+        // The reserve absorbs line height differences across Word and other readers.
         double height=Math.min(4650000.0,12700.0*Math.max(180,648-24-textPoints));
         double scale=Math.min(5943600.0/p.width,height/p.height);
         String size=" cx='"+(long)(p.width*scale)+"' cy='"+(long)(p.height*scale)+"' ";
@@ -151,7 +151,7 @@ final class Word {
                     rels.append(rel("pic"+i,"image",path));body.append(picture(i,p,textPoints));
                 }
             }
-            body.append("<w:sectPr><w:pgSz w:w='12240' w:h='15840'/><w:pgMar w:top='1440' w:right='1440' w:bottom='1440' w:left='1440' w:header='720' w:footer='720' w:gutter='0'/></w:sectPr></w:body></w:document>");
+            body.append("<w:sectPr><w:pgSz w:w='11906' w:h='16838' w:orient='portrait'/><w:pgMar w:top='1440' w:right='1273' w:bottom='1440' w:left='1273' w:header='720' w:footer='720' w:gutter='0'/></w:sectPr></w:body></w:document>");
             add(z,"word/_rels/document.xml.rels",rels.append("</Relationships>").toString());
             add(z,"word/document.xml",body.toString());
         }

@@ -37,12 +37,27 @@ def validate_office(path, full, spreadsheet=False):
                    path.name + " preserves literal Excel character escapes")
 
 
+def validate_page(doc):
+    verify(len(doc.sections) == 1, "single A4 section")
+    section = doc.sections[0]
+    verify((section.page_width.twips, section.page_height.twips) == (11906, 16838), "portrait A4")
+    width = section.page_width - section.left_margin - section.right_margin
+    verify(width == 9360 * 635, "print width")
+    for shape in doc.inline_shapes:
+        verify(shape.width <= width, "image inside A4 print area")
+    for table in doc.tables:
+        verify(sum(col.width for col in table.columns) == width, "table fits print area")
+        verify(len(table._tbl.xpath("w:tr[1]/w:trPr/w:tblHeader")) == 1, "repeat header")
+        verify(len(table._tbl.xpath("w:tr/w:trPr/w:cantSplit")) == len(table.rows), "avoid split rows")
+
+
 for full in (True, False):
     suffix = "-full" if full else "-basic"
     for mode in ("proof", "text", "table"):
         path = ROOT / (mode + suffix + ".docx")
         validate_office(path, full)
         doc = Document(path)
+        validate_page(doc)
         text = "\n".join(p.text for p in doc.paragraphs)
         if mode == "table":
             table = doc.tables[0]
@@ -67,6 +82,11 @@ for full in (True, False):
     wb.close()
 
 packed = Document(ROOT / "proof-packed.docx")
+validate_page(packed)
+verify(len(packed.element.body.xpath("w:p/w:pPr/w:pageBreakBefore")) == 1, "proof page break")
+long_table = Document(ROOT / "table-long.docx")
+validate_page(long_table)
+verify(len(long_table.tables[0].rows) == 61, "long table completeness")
 contents = "\n".join(p.text for p in packed.paragraphs)
 for key in ("合成姓名甲", "00123456789012345678", "学时　36", "专业　机械工程", "成绩　92.5", "有效期至　2032-09-14"):
     verify(contents.count(key) == 2, "both complete proofs preserve " + key)
@@ -99,4 +119,4 @@ for limit in (0, 2, 5):
                 verify(picture.format == "JPEG" and (picture.width > picture.height) == (n == 0), "ZIP JPEG")
                 picture.verify()
 
-print(f"15 export files, {checked} checks passed")
+print(f"16 export files, {checked} checks passed")

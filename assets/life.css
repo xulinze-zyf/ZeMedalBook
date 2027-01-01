@@ -93,3 +93,59 @@
 :root[data-theme=dark] .iconbtn svg{stroke:currentColor}
 :root[data-theme=dark] :is(.editpic .turn,.turnpage,.datewrap,.suggested,.scanline){background:var(--pale);color:var(--ink)}
 :root[data-theme=dark] :is(.year,.list .pic,.quick button){border-color:var(--line)}
+#activeTheme{color:var(--wine);font-size:13px;font-weight:500;display:inline-block;margin-left:10px}
+.swatch input:focus-visible+span{outline:3px solid var(--wine);outline-offset:2px}
+.swatch input:checked+span i:after{content:"✓";display:grid;place-items:center;color:white;background:#15151599;border-radius:50%;width:100%;height:100%;font-size:14px;line-height:1}
+.swatch i{flex-shrink:0}.swatch>span{min-height:48px}
+.prefExplanation small{display:block;margin-top:5px;line-height:1.6;font-size:13px;color:var(--ink2);font-weight:400}
+/* WebView scales lettering independently of the web viewport. */
+.largeType .link,.largeType .subhead button,.largeType .backup{height:auto;min-height:46px;padding-top:6px;padding-bottom:6px}
+.largeType .primary,.largeType .secondary,.largeType .danger,.largeType .sheet .actions button,.largeType .pickbar button{height:auto;min-height:54px;padding-top:9px;padding-bottom:9px;line-height:1.35}
+.largeType .head,.largeType .subhead{flex-wrap:wrap;gap:4px 10px}
+.largeType .head h1{font-size:21px;white-space:nowrap}
+.largeType .head>button{margin-left:auto}
+.largeType .packSearch{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.largeType .packSearch select{width:100%;max-width:none;min-height:46px}
+.largeType .packFoot svg,.largeType .pdfPair svg{display:none}
+.largeType .packFoot button{letter-spacing:0}
+.largeType #precisionTools button,.largeType #pickBox{height:auto;min-height:46px;line-height:1.4}
+.largeType .lineup .orderrow{flex-wrap:wrap;justify-content:flex-end;padding:2px 0}
+.largeType .lineup .orderrow span{flex:1 1 calc(100% - 52px)}
+.largeType .lineup .orderrow button{min-width:50px}
+.largeType .lineup{max-height:32vh}
+.largeType .reviewStrip,.largeType .resumeRow{flex-wrap:wrap}
+.largeType .reviewStrip .link,.largeType .resumeRow .secondary{margin-left:auto}
+.largeType .homeTools .packentry{flex-direction:column;text-align:center}
+.largeType .homeTools .packentry>svg{display:none}
+.largeType .shield .reviewBadge{font-size:13px}
+.largeType .grid .pic{min-height:128px}
+.largeType .lib{padding-bottom:135px}
+.largeType .pickbar [data-do=material] svg{display:none}
+@media(max-width:425px){
+ .largeType #nudgeRow{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .largeType #pickBox{grid-column:1/-1}
+ .largeType .available .choice small{white-space:normal}
+ .extraType .head{padding:8px 12px}
+ .extraType .head h1{font-size:19px}
+ .extraType .head .link{padding:6px 0}
+ .extraType .head .link svg,.extraType .banner .badge{display:none}
+ .extraType .banner .stats{flex-direction:column;align-items:flex-start}
+ .extraType .banner .stats .sep{display:none}
+ .extraType .todoRow{flex-direction:column;align-items:stretch}
+ .extraType .todoRow .notice{flex:auto;min-height:52px}
+ .extraType .homeTools .packentry{gap:4px;padding:10px 4px}
+ .extraType .grid .pic{min-height:149px}
+ .extraType .card p{white-space:normal;line-height:1.45}
+ .extraType .palette{grid-template-columns:minmax(0,1fr)}
+ .extraType .reviewStrip>div,.extraType .resumeRow>span{flex:1 1 100%}
+ .extraType .reviewStrip .link,.extraType .resumeRow .secondary{width:100%;border-radius:12px;background:var(--pale)}
+ .extraType .sheet .title button{margin-right:0}
+ .extraType .sheet .actions button{font-size:14px}
+ .extraType .packFoot,.extraType .proofActions{position:relative;bottom:auto}
+ .largeType #precisionTools .fineTools button{font-size:13px}
+ .extraType .lineup .orderrow button{min-width:62px}
+ .extraType .check{align-items:flex-start}
+ .extraType .check input{flex-shrink:0;margin-top:6px}
+ .extraType .pickbar button{font-size:13px;padding:8px 6px}
+ .extraType .pickbar{grid-template-columns:auto auto minmax(0,1fr)}
+}

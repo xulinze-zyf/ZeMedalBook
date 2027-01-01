@@ -151,6 +151,7 @@ const albumPicker=(()=>{
  function data(d){
   if(d.session!==g.session||d.serial!==g.serial)return;
   g.pending.delete(d.offset);g.blocks.set(d.offset,d.ids);
+  if(viewer&&g.previewOffset===d.offset){g.previewOffset=-1;viewer.reload();}
  // Block zero also carries month metadata when it is loaded again after
  // eviction. Only the first response to a new list should restore position.
  if(!g.ready&&d.months){
@@ -187,7 +188,7 @@ const albumPicker=(()=>{
  function url(id,big=false){return 'pict/'+g.session+'/'+id+(big?'/large':'/small');}
  function tile(id,i){
   const n=g.selected.get(id);
-  return `<button class="photoCell" data-id="${id}" aria-label="照片 ${i+1}" aria-pressed="${!!n}"><img src="${url(id)}" alt="" draggable="false"><span>${n||''}</span></button>`;
+  return `<button class="photoCell" data-index="${i}" data-id="${id}" aria-label="照片 ${i+1}" aria-pressed="${!!n}"><img src="${url(id)}" alt="" draggable="false"><span>${n||''}</span></button>`;
  }
  function draw(){
   if(!g.ready||!g.total||!g.pitch)return;
@@ -195,7 +196,7 @@ const albumPicker=(()=>{
   const start=Math.max(0,Math.floor(list.scrollTop/g.pitch)-2);
   const end=Math.min(Math.ceil(g.total/n),Math.ceil((list.scrollTop+list.clientHeight)/g.pitch)+2);
   for(const [i,row] of g.rows)if(i<start||i>=end){row.remove();g.rows.delete(i);}
-  for(const k of g.blocks.keys())if(k+2*g.block<start*n||k>end*n+g.block)g.blocks.delete(k);
+  for(const k of g.blocks.keys())if(k!==g.largeBlock&&(k+2*g.block<start*n||k>end*n+g.block))g.blocks.delete(k);
   for(let row=start;row<end;row++){
    if(g.rows.has(row))continue;
    const from=row*n,off=Math.floor(from/g.block)*g.block,ids=g.blocks.get(off);
@@ -229,21 +230,47 @@ const albumPicker=(()=>{
   });
   footer();
  }
- function preview(ids){
-  if(!ids.length||viewer)return;
-  zoom({name:ids.length>1?'已选照片':'查看照片',pages:ids.length},{
-   url:i=>url(ids[i],true),
+ function preview(ids,start=0){
+  const pages=ids?ids.length:g.total;
+  if(!pages||viewer||!Number.isInteger(start)||start<0||start>=pages)return;
+  const state=g;
+  function getId(i){
+   if(ids)return ids[i];
+   const offset=Math.floor(i/g.block)*g.block;
+   const block=g.blocks.get(offset);
+   return block&&block[i-offset];
+  }
+  zoom({name:ids?'已选照片':'浏览照片',pages},{
+   start,
+   url:i=>{
+    const id=getId(i);
+    if(id)return url(id,true);
+    const off=state.largeBlock;
+    state.previewOffset=off;
+    if(!state.pending.has(off)){state.pending.add(off);request('galleryRows',{offset:off});}
+    return '';
+   },
    change(i,wrap){
     const foot=wrap.querySelector('.foot');
     foot.classList.add('photoZoom');
-    if(ids.length===1)foot.innerHTML='';
+    if(pages===1)foot.innerHTML='';
+    if(!ids)state.largeBlock=Math.floor(i/state.block)*state.block;
+    state.previewOffset=-1;
     let button=foot.querySelector('.photoChoose');
     if(!button){
      button=document.createElement('button');button.className='photoChoose';foot.appendChild(button);
     }
-    const id=ids[i];
-    const update=()=>{const n=g.selected.get(id);button.textContent=n?'已选 '+n:'选中照片';button.setAttribute('aria-pressed',String(!!n));};
-    button.onclick=()=>{select(id);update();};update();
+    const id=getId(i);
+    button.disabled=!id;
+    const update=()=>{const n=g.selected.get(id);button.textContent=!id?'正在载入':n?'已选 '+n:'选中照片';button.setAttribute('aria-pressed',String(!!n));};
+    button.onclick=()=>{if(id&&g===state){select(id);update();}};update();
+   },
+   close(i){
+    state.previewOffset=state.largeBlock=-1;state.skip=null;
+    if(g!==state||ids||i===start||!g.pitch)return;
+    const panel=el('photoList'),top=Math.floor(i/g.columns)*g.pitch;
+    if(top<panel.scrollTop||top+g.pitch>panel.scrollTop+panel.clientHeight)panel.scrollTop=Math.max(0,top-(panel.clientHeight-g.pitch)/2);
+    queueDraw();
    }
   });
  }
@@ -254,7 +281,7 @@ const albumPicker=(()=>{
   g.skip=null;
   g.hold={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
    if(!g||!tile.isConnected)return;
-   g.skip=tile;preview([tile.dataset.id]);stopHold();
+   g.skip=tile;preview(null,Number(tile.dataset.index));stopHold();
   },430)};
  }
  function onClick(e){

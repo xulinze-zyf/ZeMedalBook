@@ -174,6 +174,7 @@ final class Book {
             if(only!=null&&!only.equals(r.getString("id")))continue;
             JSONObject x=new JSONObject(r.toString());
             x.put("hasRaw",!visibleRaw(r).isEmpty());
+            if(!reviewText(r).isEmpty())x.put("hasReviewText",true);
             x.remove("raw");
             if(visible!=r){
                 x.put("displayId",visible.getString("id")).put("versionLabel",visible.optString("versionLabel"));
@@ -267,7 +268,7 @@ final class Book {
                 .put("turn",Math.floorMod(a.optInt("turn"),4));
     }
     private static final class Catalog {
-        String format; boolean correctedBack; List<JSONObject> data; JSONArray packs=new JSONArray();
+        String format; boolean correctedBack; List<JSONObject> data; JSONArray packs=new JSONArray(); JSONObject preferences=new JSONObject();
     }
     // A back promoted from version attachments may occur twice in a 4.0.2
     // local catalog. Only deduplicate two references to the exact same file.
@@ -284,6 +285,7 @@ final class Book {
         JSONObject b=new JSONObject(bytes.toString("UTF-8"));
         Catalog cat=new Catalog();cat.format=b.optString("format");
         if(legacy?!cat.format.equals("MedalBook/1"):!cat.format.equals(FORMAT)&&!cat.format.equals("MedalBook/3")&&!cat.format.equals("MedalBook/2"))throw new IOException("备份版本不匹配");
+        if(!local&&!legacy&&FORMAT.equals(cat.format))cat.preferences=portable(b.optJSONObject("preferences"));
         JSONArray arr=b.getJSONArray("items");List<JSONObject> result=new ArrayList<>();Set<String> ids=new HashSet<>();
         for(int i=0;i<arr.length();i++){
             JSONObject a=arr.getJSONObject(i),m=meta(a,ids);
@@ -352,6 +354,9 @@ final class Book {
         out.write(part);
     }
     private byte[] encode(Map<String,JSONObject> data)throws Exception{
+        return encode(data,null);
+    }
+    private byte[] encode(Map<String,JSONObject> data,JSONObject preferences)throws Exception{
         ByteArrayOutputStream out=new ByteArrayOutputStream(4096);
         int limit=INDEX_LIMIT;
         appendIndex(out,"{\"format\":"+JSONObject.quote(FORMAT)+",\"items\":[",limit);
@@ -363,7 +368,8 @@ final class Book {
             if(trashed!=0)limit=Math.min(LOCAL_LIMIT,limit+(",\"trashed\":"+trashed).length());
             appendIndex(out,storedRow(row).toString(),limit);
         }
-        appendIndex(out,"],\"packs\":"+packs.toString()+"}",limit);
+        String settings=preferences==null||preferences.length()==0?"":",\"preferences\":"+preferences;
+        appendIndex(out,"],\"packs\":"+packs.toString()+settings+"}",limit);
         return out.toByteArray();
     }
     private void commit(LinkedHashMap<String,JSONObject> next)throws Exception{
@@ -387,6 +393,10 @@ final class Book {
         }catch(Exception|OutOfMemoryError failed){mirrorUnavailable=true;}
     }
     static long transfer(InputStream in,OutputStream out,long limit,MessageDigest hash)throws IOException{
+        return transfer(in,out,limit,hash,SILENT,"");
+    }
+    private static long transfer(InputStream in,OutputStream out,long limit,MessageDigest hash,Progress progress,String label)throws IOException{
+        if(progress!=SILENT)progress.report(label,0,limit);
         if(in==null||out==null)throw new IOException("无法打开文件");
         byte[] buf=new byte[65536];long total=0;int n;
         while((n=in.read(buf))!=-1){
@@ -394,6 +404,7 @@ final class Book {
             if(total>limit)throw new IOException("单个文件不能超过 80 MB，或备份数据有误");
             if(hash!=null)hash.update(buf,0,n);
             out.write(buf,0,n);
+            if(progress!=SILENT)progress.report(label,total,limit);
         }
         return total;
     }
@@ -655,19 +666,93 @@ final class Book {
         r.remove("raw");r.remove("scanPage");r.put("scanned",0).put("checkedVersion",true);
         put(edit(r,f));
     }
-    private File settingsFile(){return new File(root,"options.hc");}
-    JSONObject settings(){
-        if(settingsFile().exists())try(InputStream in=Seal.read(settingsFile(),key)){
-            ByteArrayOutputStream out=new ByteArrayOutputStream();transfer(in,out,32768,null);
+    // The bookmark is device-local and disposable. Never put a title, OCR text or an
+    // image in it. Missing/stale bookmarks do not affect the encrypted catalog.
+    private File reviewFile(){return new File(root,"review-position.hc");}
+    private static final int REVIEW_LIMIT=512*1024;
+    JSONObject reviewPosition(){
+        if(reviewFile().exists())try(InputStream in=Seal.read(reviewFile(),key)){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();transfer(in,out,REVIEW_LIMIT,null);
             return new JSONObject(out.toString("UTF-8"));
         }catch(Exception ignored){}
         return new JSONObject();
+    }
+    void reviewPosition(JSONObject requested)throws Exception{
+        JSONArray ids=requested.optJSONArray("ids");
+        if(ids==null||ids.length()==0){if(reviewFile().exists()&&!reviewFile().delete())throw new IOException("无法清除校对位置");return;}
+        JSONArray saved=new JSONArray(),skipped=new JSONArray();
+        Set<String> seen=new HashSet<>();
+        for(int i=0;i<ids.length();i++){
+            String id=check(ids.getString(i));
+            if(rows.containsKey(id)&&seen.add(id))saved.put(id);
+        }
+        JSONArray later=requested.optJSONArray("later");
+        if(later!=null)for(int i=0;i<later.length();i++)if(seen.contains(later.optString(i)))skipped.put(later.optString(i));
+        String at=requested.optString("at");
+        JSONObject bookmark=new JSONObject().put("ids",saved).put("later",skipped).put("at",seen.contains(at)?at:"");
+        byte[] data=bookmark.toString().getBytes(StandardCharsets.UTF_8);
+        if(data.length>REVIEW_LIMIT)throw new IOException("校对记录过长");
+        Seal.write(reviewFile(),key,new ByteArrayInputStream(data),REVIEW_LIMIT);
+    }
+    private File settingsFile(){return new File(root,"options.hc");}
+    JSONObject settings(){
+        try{return readSettings();}catch(Exception ignored){return new JSONObject();}
+    }
+    private JSONObject readSettings()throws Exception{
+        if(!settingsFile().exists())return new JSONObject();
+        try(InputStream in=Seal.read(settingsFile(),key)){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();transfer(in,out,32768,null);
+            return new JSONObject(out.toString("UTF-8"));
+        }
     }
     void settings(JSONObject data)throws Exception{
         byte[] buf=data.toString().getBytes(StandardCharsets.UTF_8);
         if(buf.length>32768)throw new IOException("设置过长");
         Seal.write(settingsFile(),key,new ByteArrayInputStream(buf),32768);
     }
+    // Only appearance, school calendar and the user's watermark travel with HBK.
+    // Unknown fields, permissions and device-specific choices stay on this device.
+    static JSONObject portable(JSONObject source)throws JSONException{
+        JSONObject out=new JSONObject();
+        if(source==null)return out;
+        String[][] options={{"theme","wine|navy|jade|simple|dark|system"},{"frame","gold|walnut|white"},{"wall","linen|sage|ink"}};
+        for(String[] option:options){
+            Object value=source.opt(option[0]);
+            if(value instanceof String&&((String)value).matches(option[1]))out.put(option[0],value);
+        }
+        for(String key:new String[]{"hideWall","hidePacks"})if(source.opt(key) instanceof Boolean)out.put(key,source.opt(key));
+        Object mark=source.opt("watermark");
+        if(mark instanceof String&&((String)mark).length()<=40&&!((String)mark).matches("(?s).*\\p{Cntrl}.*"))out.put("watermark",mark);
+        int autumn=validNumber(source,"autumn",1,12),spring=validNumber(source,"spring",1,12);
+        if(spring>0&&autumn>spring)out.put("autumn",autumn).put("spring",spring);
+        JSONObject starts=source.optJSONObject("starts");
+        if(starts!=null){
+            JSONObject selected=new JSONObject();
+            for(String key:new String[]{"小学","初中","高中","中职","大学","研究生"}){
+                int year=validNumber(starts,key,1900,2199);
+                if(year!=0)selected.put(key,year);
+            }
+            if(starts.length()==0||selected.length()>0)out.put("starts",selected);
+        }
+        return out;
+    }
+    private static int validNumber(JSONObject obj,String name,int min,int max){
+        Object value=obj.opt(name);
+        if(!(value instanceof Number))return 0;
+        double n=((Number)value).doubleValue();
+        return n>=min&&n<=max&&n==(int)n?(int)n:0;
+    }
+    private JSONObject mergedPreferences(JSONObject incoming)throws Exception{
+        JSONObject local=readSettings();
+        for(Iterator<?> keys=incoming.keys();keys.hasNext();){
+            String key=(String)keys.next();local.put(key,incoming.get(key));
+        }
+        return local;
+    }
+    interface Progress{void report(String label,long done,long total);}
+    private static final Progress SILENT=(label,done,total)->{};
+    private Progress progress=SILENT;
+    void progress(Progress callback){progress=callback==null?SILENT:callback;}
     private boolean sourceOK(JSONObject file){
         try{export(file,sink());return true;}catch(Exception e){return false;}
     }
@@ -781,18 +866,19 @@ final class Book {
         private final long length;
         private final String hash;
         private final JSONObject snapshot;
+        boolean preferencesSkipped;
         private PreparedBackup(File file,String hash,JSONObject snapshot){
             this.file=file;this.length=file.length();this.hash=hash;this.snapshot=snapshot;
         }
-        private void check(InputStream in)throws Exception{
+        private void check(InputStream in,Progress progress,String label)throws Exception{
             if(in==null)throw new IOException("无法读取备份");
             MessageDigest md=MessageDigest.getInstance("SHA-256");
-            if(transfer(in,sink(),length,md)!=length||!hash.equals(digest(md)))throw new IOException("备份校验失败");
+            if(transfer(in,sink(),length,md,progress,label)!=length||!hash.equals(digest(md)))throw new IOException("备份校验失败");
         }
-        private void copy(OutputStream out)throws Exception{
+        private void copy(OutputStream out,Progress progress)throws Exception{
             if(out==null)throw new IOException("无法写入所选位置");
             try(InputStream input=new FileInputStream(file)){
-                if(transfer(input,out,length,null)!=length)throw new IOException("临时备份不完整，请重新导出");
+                if(transfer(input,out,length,null,progress,"写入备份")!=length)throw new IOException("临时备份不完整，请重新导出");
             }
             out.flush();
         }
@@ -803,11 +889,16 @@ final class Book {
         boolean ready=false;
         try{
             MessageDigest md=MessageDigest.getInstance("SHA-256");
+            JSONObject preferences;
+            boolean skipped=false;
+            try{preferences=portable(readSettings());}
+            catch(Exception unreadable){preferences=new JSONObject();skipped=true;}
             try(OutputStream out=new DigestOutputStream(new FileOutputStream(file),md)){
-                writeArchive(out,pass);
+                if(!writeArchive(out,pass,preferences)){skipped=true;preferences=new JSONObject();}
             }
-            PreparedBackup result=new PreparedBackup(file,digest(md),snapshotForBackup());
-            try(InputStream in=new FileInputStream(file)){result.check(in);}
+            PreparedBackup result=new PreparedBackup(file,digest(md),snapshotForBackup(preferences));
+            result.preferencesSkipped=skipped;
+            try(InputStream in=new FileInputStream(file)){result.check(in,progress,"校验临时备份");}
             ready=true;return result;
         }finally{if(!ready)file.delete();}
     }
@@ -815,38 +906,55 @@ final class Book {
         try(PreparedBackup prepared=ready){
             if(!prepared.file.isFile()||prepared.file.length()!=prepared.length)
                 throw new IOException("临时备份已失效，请重新导出");
-            try(InputStream in=new FileInputStream(prepared.file)){prepared.check(in);}
+            try(InputStream in=new FileInputStream(prepared.file)){prepared.check(in,progress,"检查待写入文件");}
             catch(IOException e){throw new IOException("临时备份校验失败，请重新导出",e);}
-            try(OutputStream out=dest.write()){prepared.copy(out);}
-            try(InputStream in=dest.read()){prepared.check(in);}
+            try(OutputStream out=dest.write()){prepared.copy(out,progress);}
+            try(InputStream in=dest.read()){prepared.check(in,progress,"回读校验");}
             catch(Exception e){throw new IOException("写入后未通过回读校验。请保留旧备份，另存到手机本地后重试",e);}
             // OCR or editing may have continued while Android's picker was open.
             markBackup(prepared.snapshot);
         }
     }
     void backup(OutputStream out,char[] pass)throws Exception{
-        try(PreparedBackup prepared=prepareBackup(pass)){prepared.copy(out);}
+        try(PreparedBackup prepared=prepareBackup(pass)){prepared.copy(out,progress);}
     }
-    private void writeArchive(OutputStream out,char[] pass)throws Exception{
+    private boolean writeIndex(ZipOutputStream zip,Map<String,JSONObject> valid,JSONObject preferences)throws Exception{
+        byte[] data;
+        boolean complete=true;
+        try{data=encode(valid,preferences);}
+        catch(IOException full){
+            // Existing catalogs at the legacy size limit can still be backed up.
+            if(preferences.length()==0||!FULL_INDEX.equals(full.getMessage()))throw full;
+            data=encode(valid);complete=false;
+        }
+        zip.putNextEntry(new ZipEntry("album.json"));zip.write(data);zip.closeEntry();
+        return complete;
+    }
+    private boolean writeArchive(OutputStream out,char[] pass,JSONObject preferences)throws Exception{
         if(pass==null||pass.length<8)throw new IOException("请设置至少 8 位备份密码");
         LinkedHashMap<String,JSONObject> valid=new LinkedHashMap<>();
         for(JSONObject row:rows.values())if(row.optLong("trashed")==0)valid.put(row.getString("id"),row);
         if(valid.isEmpty())throw new IOException("没有可备份的档案");
         try(OutputStream enc=Seal.lock(out,null,"backup",pass);ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(enc))){
             zip.setLevel(1);
-            zip.putNextEntry(new ZipEntry("album.json"));zip.write(encode(valid));zip.closeEntry();
-            for(JSONObject r:valid.values())for(JSONObject f:parts(r)){
-                zip.putNextEntry(new ZipEntry(path(f)));
-                try{export(f,zip);}catch(IOException problem){
-                    if(!sourceOK(f)){
-                        damaged.add(f.getString("id"));
-                        throw new IOException("备份未完成，原件校验失败。请到「我的」检查本机文件",problem);
+            boolean complete=writeIndex(zip,valid,preferences);
+            int done=0;
+            for(JSONObject r:valid.values()){
+                progress.report("加密档案",++done,valid.size());
+                for(JSONObject f:parts(r)){
+                    zip.putNextEntry(new ZipEntry(path(f)));
+                    try{export(f,zip);}catch(IOException problem){
+                        if(!sourceOK(f)){
+                            damaged.add(f.getString("id"));
+                            throw new IOException("备份未完成，原件校验失败。请到「我的」检查本机文件",problem);
+                        }
+                        throw problem;
                     }
-                    throw problem;
+                    zip.closeEntry();
                 }
-                zip.closeEntry();
             }
             zip.putNextEntry(new ZipEntry("complete"));zip.write(FORMAT.getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+            return complete;
         }
     }
 
@@ -906,8 +1014,8 @@ final class Book {
     private static String normalized(JSONObject r)throws Exception{
         return signature(comparable(r));
     }
-    private JSONObject snapshotForBackup()throws Exception{
-        JSONObject snapshot=new JSONObject().put("packs",signature(packs));
+    private JSONObject snapshotForBackup(JSONObject preferences)throws Exception{
+        JSONObject snapshot=new JSONObject().put("packs",signature(packs)).put("options",signature(preferences));
         JSONObject all=new JSONObject();
         for(JSONObject r:rows.values())if(r.optLong("trashed")==0)all.put(r.getString("id"),normalized(r));
         return snapshot.put("rows",all);
@@ -926,8 +1034,11 @@ final class Book {
             if(all!=null&&all.has(id))matched++;
             if(all==null||!all.has(id)||!normalized(r).equals(all.optString(id)))changed++;
         }
+        JSONObject preferences=portable(settings());
+        boolean settingsChanged=checkpoint.has("options")?!signature(preferences).equals(checkpoint.optString("options")):preferences.length()>0;
         return new JSONObject().put("mirrorUnavailable",mirrorUnavailable).put("damaged",damaged.size()).put("time",checkpoint.optLong("time")).put("dirty",changed)
             .put("count",count).put("removed",all==null?0:all.length()-matched)
+            .put("options",count>0&&settingsChanged)
             .put("packages",all==null?packs.length()>0:!signature(packs).equals(checkpoint.optString("packs")));
     }
 
@@ -945,6 +1056,7 @@ final class Book {
         }
         void clean(){for(File tmp:fixes.keySet())tmp.delete();fixes.clear();}
         JSONArray mergedPacks;
+        JSONObject preferences=new JSONObject();
     }
     private static String description(JSONObject pack)throws Exception{
         return pack.getString("name")+"|"+pack.getJSONArray("ids").toString();
@@ -1045,6 +1157,12 @@ final class Book {
     }
     static String visibleRaw(JSONObject r){
         return sensitiveOutput(r)?"":r.optString("raw");
+    }
+    // Separate editor-only access. No raw text is returned by the catalog or
+    // normal detail action for an unreviewed, private, discarded or archived item.
+    static String reviewText(JSONObject r){
+        return r.optBoolean("review")&&!r.optBoolean("archived")&&!privateRow(r)&&r.optLong("trashed")==0
+                ?r.optString("raw"):"";
     }
     private static boolean privateRow(JSONObject r){
         JSONObject d=r.optJSONObject("writing");
@@ -1172,7 +1290,10 @@ final class Book {
                 ZipInputStream zip=new ZipInputStream(source)){
                 expect(zip,"album.json");Catalog cat=parse(zip,legacy,false);
                 plan.mergedPacks=combinePacks(packs,cat.packs);
+                plan.preferences=cat.preferences;
+                int done=0;
                 for(JSONObject r:cat.data){
+                    progress.report("核对档案",++done,cat.data.size());
                     String id=r.getString("id");JSONObject local=rows.get(id);
                     if(local!=null&&(!local.optString("sha256").equals(r.optString("sha256"))||local.optBoolean("textOnly")!=r.optBoolean("textOnly")))
                         throw new IOException("档案原件冲突，未恢复");
@@ -1229,16 +1350,21 @@ final class Book {
                 if(!legacy)transfer(source,sink(),INDEX_LIMIT,null);
             }
             JSONObject result=new JSONObject().put("repairs",plan.affected.size()).put("added",plan.add.size()).put("same",same).put("changes",changes)
+                .put("hasPreferences",plan.preferences.length()>0)
                 .put("retained",retained).put("packs",Math.max(0,plan.mergedPacks.length()-packs.length()));
             recovery=plan;return result;
         }finally{if(recovery!=plan){plan.clean();for(String id:plan.staged)clearFiles(id);}}
     }
     int applyRecovery(JSONArray accept)throws Exception{return applyRecovery(accept,true);}
-    int applyRecovery(JSONArray accept,boolean repair)throws Exception{
-        repaired=0;
+    int applyRecovery(JSONArray accept,boolean repair)throws Exception{return applyRecovery(accept,repair,false);}
+    boolean preferencesApplied,preferencesFailed;
+    int applyRecovery(JSONArray accept,boolean repair,boolean restorePreferences)throws Exception{
+        repaired=0;preferencesApplied=false;preferencesFailed=false;
         Recovery plan=recovery;
         if(plan==null||plan.base!=rows){cancelRecovery();throw new IOException("档案已变化，请重新检查备份");}
         try{
+            if(restorePreferences&&plan.preferences.length()==0)throw new IOException("此备份中没有可恢复的偏好");
+            if(restorePreferences)progress.report("准备恢复个人偏好",0,0);
             LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>(rows);next.putAll(plan.add);
             Set<String> chosen=new HashSet<>();
             for(int i=0;i<accept.length();i++){
@@ -1259,16 +1385,24 @@ final class Book {
             // Fully authenticate each temporary file before the atomic replacement.
             // Only damaged bytes with the exact same catalog digest can be replaced.
             if(repair&&!plan.fixes.isEmpty()){
+                int fixed=0;
                 for(Map.Entry<File,File> e:plan.fixes.entrySet()){
+                    progress.report("修复文件",++fixed,plan.fixes.size());
                     long max=e.getValue().getName().endsWith(".ico")?4*1024*1024:FILE_LIMIT;
                     try(InputStream in=Seal.read(e.getKey(),key)){Seal.write(e.getValue(),key,in,max);}
                 }
                 repaired=plan.affected.size();damaged.removeAll(plan.affected);
             }
+            progress.report("保存恢复结果",0,0);
             if(count>0||plan.mergedPacks.length()!=packs.length())commitWithPacks(next,plan.mergedPacks);
             plan.clean();
             recovery=null;
             for(String id:plan.staged)if(!kept.contains(id))clearFiles(id);
+            // Options have their own atomic file. A settings error must not misreport
+            // an already committed catalog or discard files that now belong to it.
+            if(restorePreferences)try{
+                settings(mergedPreferences(plan.preferences));preferencesApplied=true;
+            }catch(Exception optionError){preferencesFailed=true;}
             return count;
         }finally{cancelRecovery();}
     }

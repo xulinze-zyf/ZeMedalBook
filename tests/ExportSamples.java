@@ -53,6 +53,11 @@ public final class ExportSamples {
             JSONObject settings=new JSONObject().put("mode","proof").put("image",true).put("holder",true).put("number",true);
             Word.write(out,Arrays.asList(detailed,wrapped),settings,r->portrait);
         }
+        List<JSONObject> many=new ArrayList<>();
+        for(int n=1;n<=60;n++)many.add(new JSONObject(wrapped.toString()).put("name",String.format(Locale.ROOT,"T%03d ",n)+wrapped.getString("name")));
+        try(OutputStream out=sink("table-long.docx")){
+            Word.write(out,many,new JSONObject().put("mode","table"),r->portrait);
+        }
         for(String mode:new String[]{"pdf","zip"})for(int mb:new int[]{0,2,5}){
             JSONObject settings=new JSONObject().put("mode",mode).put("index",mode.equals("pdf")).put("limit",mb);
             try(OutputStream out=sink("data"+mb+"."+mode)){
@@ -60,6 +65,6 @@ public final class ExportSamples {
                     (r,page,cap)->r==a&&page==0?landscape:portrait);
             }
         }
-        System.out.println("Wrote 15 synthetic export samples to "+DIR);
+        System.out.println("Wrote 16 synthetic export samples to "+DIR);
     }
 }

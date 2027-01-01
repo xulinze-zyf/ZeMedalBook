@@ -46,3 +46,12 @@
 
 .photoTop [data-ga=pdf]{margin-right:12px;font-size:14px;height:44px;color:var(--wine);font-weight:600}
 @media(max-width:355px){.photoTop h2{font-size:17px}.photoTop [data-ga=pdf]{margin-right:10px}}
+
+.viewer .foot.photoZoom{flex-wrap:wrap;min-height:64px}
+.viewer .photoChoose{min-height:48px;height:auto;line-height:1.4;margin-left:4px;padding:7px 13px}
+.viewer .foot .iconbtn,.viewer .top .iconbtn{flex:none;min-height:48px;min-width:48px}
+.viewer .top span{min-width:0}
+.viewer .foot #counter{font-variant-numeric:tabular-nums}
+.viewer .photoZoom #counter{font-size:14px}
+.viewer .viewpic{min-height:0}
+@media(max-width:350px){.viewer .foot.photoZoom{gap:2px}.photoZoom #counter{min-width:42px}}

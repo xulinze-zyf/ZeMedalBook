@@ -78,8 +78,17 @@ public class CapacityChecks {
         expect(n>500,"fixture count after reopening");
         expect(b.get(id).getString("raw").length()==Book.RAW_LIMIT,"fixture OCR unexpectedly shortened");
         try{
-            byte[] backup=FourChecks.backup(b);
+            // Optional preferences must yield to an existing near-limit catalog.
+            b.settings(new JSONObject().put("theme","navy"));
+            SafeBackupChecks.Destination store=new SafeBackupChecks.Destination("ok");
+            try(Book.PreparedBackup prepared=b.prepareBackup(BookCheck.pass)){
+                expect(prepared.preferencesSkipped==dense,"only the dense catalog should need the preference fallback");
+                b.saveBackup(prepared,store);
+            }
+            byte[] backup=store.saved.toByteArray();
             JSONObject review=b.inspect(new ByteArrayInputStream(backup),BookCheck.pass);
+            expect(review.optBoolean("hasPreferences")!=dense,"compact empty fields before omitting preferences");
+            expect(b.health().optBoolean("options")==dense,"only omitted preferences stay pending after verified backup");
             expect(review.optInt("same")==n&&review.getJSONArray("changes").length()==0,"backup differs from the near-limit source");
             b.cancelRecovery();
             if(args.length==1)Files.write(Paths.get(args[0]+(dense?".dense":"")),backup,StandardOpenOption.CREATE_NEW);

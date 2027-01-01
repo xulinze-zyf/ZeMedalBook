@@ -19,7 +19,7 @@ public final class ExpiryJob extends JobService {
     }
     static synchronized void backupStatus(Context c,JSONObject info){
         SharedPreferences p=prefs(c);
-        boolean changed=info.optInt("count",1)>0&&(info.optInt("dirty")>0||info.optBoolean("packages")||info.optInt("removed")>0);
+        boolean changed=info.optInt("count",1)>0&&(info.optInt("dirty")>0||info.optBoolean("packages")||info.optBoolean("options")||info.optInt("removed")>0);
         long now=System.currentTimeMillis();
         // Count from the first unbacked edit, not from an old, clean backup.
         long start=p.getLong("dirtySince",now);

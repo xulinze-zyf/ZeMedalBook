@@ -48,12 +48,12 @@ function send(action,payload={},msg){
  if(msg)wait(msg);
  window.MedalBook.post(action,JSON.stringify(payload));
 }
-function thumb(x,large=false){
- return `<img src="thumb/${x.displayId||x.id}${x.fix?'?fix='+x.fix:''}" alt="${esc(x.name||'档案预览')}" loading="${large?'eager':'lazy'}" style="transform:rotate(${(x.turn||0)*90}deg)"><span class="filepdf" ${x.ext==='pdf'?'':'hidden'}>PDF · ${x.pages} 页</span>`;
+function thumb(x,large=false,decorative=false){
+ return `<img src="thumb/${x.displayId||x.id}${x.fix?'?fix='+x.fix:''}" alt="${decorative?'':esc(x.name||'档案预览')}" loading="${large?'eager':'lazy'}" style="transform:rotate(${(x.turn||0)*90}deg)"><span class="filepdf" ${x.ext==='pdf'?'':'hidden'}>PDF · ${x.pages} 页</span>`;
 }
-function fit(){
- // Measure before setting styles, so a long list needs a single layout pass.
- const sizes=Array.from(document.querySelectorAll('.pic img'),img=>{
+function fitImages(images){
+  // Measure before setting styles, so a long list needs a single layout pass.
+  const sizes=Array.from(images,img=>{
   const box=img.parentElement,rotated=/rotate\((90|270)deg/.test(img.style.transform);
   return [img,rotated?box.clientHeight:box.clientWidth,rotated?box.clientWidth:box.clientHeight];
  });
@@ -61,6 +61,9 @@ function fit(){
   img.style.width=w+'px';img.style.height=h+'px';
   img.style.left=img.style.top='auto';img.style.right=img.style.bottom='auto';
  });
+}
+function fit(){
+ fitImages(document.querySelectorAll('.pic img'));
  if(viewer)viewer.fit();
 }
 window.addEventListener('resize',fit);
@@ -68,12 +71,41 @@ function bar(title,btn){return `<header class="bar"><button class="iconbtn" data
 function option(id,ico,title,sub){
  return `<button class="option" data-do="${id}"><span class="square">${icon(ico,22)}</span><span class="sub"><b>${title}</b><small>${sub}</small></span>${icon('right',17)}</button>`;
 }
-function sheet(title,content){
- overlay.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="handle"></div>
- <div class="title"><h2>${title}</h2><button class="iconbtn" data-do="dismiss" aria-label="关闭">${icon('close')}</button></div>${content}</section>`;
- overlay.hidden=false;document.body.style.overflow='hidden';
+let sheetOpener=null;
+function blockBehind(container,blocked){
+ if(!container)return;
+ if(blocked){container.setAttribute('inert','');container.setAttribute('aria-hidden','true');}
+ else{container.removeAttribute('inert');container.removeAttribute('aria-hidden');}
 }
-function dismiss(){closeExitPrompt();pdfPicker.close();closeExtra();overlay.hidden=true;overlay.innerHTML='';document.body.style.overflow=(albumPicker.active()||pdfBrowser.active())?'hidden':'';}
+function activePicker(){return $('#photoPicker')||$('#pdfBrowser');}
+function returnFocus(el){
+ if(el&&el.isConnected&&!el.disabled&&!el.closest('[inert],[hidden]'))el.focus({preventScroll:true});
+}
+function sheet(title,content){
+ if(overlay.hidden)sheetOpener=document.activeElement;
+ overlay.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="handle"></div>
+ <div class="title"><h2>${esc(title)}</h2><button class="iconbtn" data-do="dismiss" aria-label="关闭">${icon('close')}</button></div>${content}</section>`;
+ overlay.hidden=false;document.body.style.overflow='hidden';
+ returnFocus(overlay.querySelector('[data-do=dismiss]'));
+ blockBehind(screenEl,true);blockBehind(activePicker(),true);
+}
+function dismiss(){
+ closeExitPrompt();pdfPicker.close();closeExtra();overlay.hidden=true;overlay.innerHTML='';
+ const picker=activePicker();
+ blockBehind(picker,false);blockBehind(screenEl,!!picker);
+ document.body.style.overflow=picker?'hidden':'';
+ returnFocus(sheetOpener);sheetOpener=null;
+}
+document.addEventListener('keydown',e=>{
+ if(e.key!=='Tab'||exitPrompt||e.defaultPrevented)return;
+ const box=$('.viewer')||(!overlay.hidden?overlay:activePicker());
+ if(!box)return;
+ const stops=Array.from(box.querySelectorAll('button,input,textarea,select,[tabindex]')).filter(n=>n.tabIndex>=0&&!n.disabled&&n.getClientRects().length);
+ const i=stops.indexOf(document.activeElement);
+ if(!stops.length||i<0||(e.shiftKey?i===0:i===stops.length-1)){
+  e.preventDefault();returnFocus(stops[e.shiftKey?stops.length-1:0]);
+ }
+});
 function confirmAction(title,desc,id,ok){
  sheet(title,`<p>${desc}</p><div class="actions"><button class="secondary" data-do="dismiss">取消</button><button class="danger" data-do="${id}">${ok}</button></div>`);
 }
@@ -83,12 +115,21 @@ function zoom(extra,photos){
  const x=reverse||source;
  const privateView=!extra&&(personal(source)||source.writing&&source.writing.kind==='id');
  const heading=privateView?(reverse?'证件背面':'证件正面'):(x.name||'档案预览');
- let slide=page==='edit'&&editing===x?scanPage():0,scale=1,dx=0,dy=0,tap=0,base=null;
+ let slide=photos?photos.start||0:page==='edit'&&editing===x?scanPage():0,scale=1,dx=0,dy=0,tap=0,base=null;
  document.body.style.overflow='hidden';
  const wrap=document.createElement('section');wrap.className='viewer';
+ const behind=!overlay.hidden?overlay:activePicker()||screenEl,opener=document.activeElement;
+ wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');wrap.setAttribute('aria-label','大图预览');
  wrap.innerHTML=`<div class="top"><button class="iconbtn" data-do="closeZoom" aria-label="退出大图">${icon('close',24)}</button><span>${esc(heading)}</span><button class="iconbtn" data-do="zoomStep" aria-label="放大或还原">${icon('zoom',21)}</button></div>
  <div class="viewpic"><img alt="${esc(heading)}大图"></div><div class="foot">${x.pages>1?`<button class="iconbtn" data-do="prev" aria-label="上一页">${icon('left')}</button><span id="counter"></span><button class="iconbtn" data-do="next" aria-label="下一页">${icon('right')}</button>`:'双击或双指缩放'}</div>`;
  document.body.appendChild(wrap);
+ if(photos&&x.pages>1){
+  const unit=photos.document?'份 PDF':'张照片';
+  wrap.querySelector('[data-do=prev]').setAttribute('aria-label','上一'+unit);
+  wrap.querySelector('[data-do=next]').setAttribute('aria-label','下一'+unit);
+  wrap.querySelector('#counter').setAttribute('aria-live','polite');
+ }
+ returnFocus(wrap.querySelector('[data-do=closeZoom]'));blockBehind(behind,true);
  const area=wrap.querySelector('.viewpic'),img=area.querySelector('img');
  function draw(){
   const w=area.clientWidth,h=area.clientHeight,swap=(x.turn||0)%2;
@@ -97,12 +138,19 @@ function zoom(extra,photos){
   dy=Math.max(-h*(scale-1)/2,Math.min(h*(scale-1)/2,dy));
   img.style.transform=`translate(${dx}px,${dy}px) rotate(${(x.turn||0)*90}deg) scale(${scale})`;
  }
+ let viewing=0;
  function display(){
-  scale=1;dx=dy=0;draw();
-  img.style.opacity='0';img.onload=()=>{img.style.opacity='1';draw();};
-  img.onerror=()=>{if(wrap.isConnected)toast(photos?photos.document?'无法预览首页，请检查 PDF 是否受保护或改从本机选择':'暂时无法预览这张照片':'暂时无法预览，可以导出原件查看');};
+  scale=1;dx=dy=0;base=null;tap=0;draw();
+  const version=++viewing;
+  img.style.opacity='0';
   if(photos)photos.change(slide,wrap);
-  img.src=photos?photos.url(slide):'view/'+(x.displayId||x.id)+'/'+slide+(x.fix?'?fix='+x.fix:'');
+  const uri=photos?photos.url(slide):'view/'+(x.displayId||x.id)+'/'+slide+(x.fix?'?fix='+x.fix:'');
+  if(viewing!==version)return; // A gallery block may have arrived synchronously.
+  const desc=wrap.querySelector('.top span').textContent;
+  img.alt=desc+' · '+(slide+1)+' / '+x.pages;
+  img.onload=()=>{if(uri&&version===viewing&&img.getAttribute('src')===uri){img.style.opacity='1';draw();}};
+  img.onerror=()=>{if(uri&&version===viewing&&wrap.isConnected)toast(photos?photos.document?'无法预览首页，请检查 PDF 是否受保护或改从本机选择':'暂时无法预览这张照片':'暂时无法预览，可以导出原件查看');};
+  if(uri)img.src=uri;else img.removeAttribute('src');
   if(x.pages>1){
    $('#counter').textContent=(slide+1)+' / '+x.pages;
    wrap.querySelector('[data-do=prev]').disabled=slide===0;wrap.querySelector('[data-do=next]').disabled=slide===x.pages-1;
@@ -118,7 +166,7 @@ function zoom(extra,photos){
  }
  function start(t){
   const p=pos(t);
-  base={p,dx,dy,scale,time:Date.now(),moved:t.length>1};
+  base={p,dx,dy,scale,time:Date.now(),moved:t.length>1,swipe:t.length===1&&scale===1};
  }
  area.addEventListener('touchstart',e=>{e.preventDefault();start(e.touches);},{passive:false});
  area.addEventListener('touchmove',e=>{
@@ -132,15 +180,32 @@ function zoom(extra,photos){
   draw();
  },{passive:false});
  area.addEventListener('touchend',e=>{
-  if(e.touches.length){start(e.touches);base.moved=true;return;}
+  if(e.touches.length){start(e.touches);base.moved=true;base.swipe=false;return;}
+  if(base&&base.swipe&&x.pages>1&&e.changedTouches.length&&Date.now()-base.time<850){
+   const end=pos(e.changedTouches),delta=end.x-base.p.x;
+   if(Math.abs(delta)>Math.max(46,area.clientWidth*.14)&&Math.abs(delta)>1.45*Math.abs(end.y-base.p.y)){
+    base=null;viewer.move(delta<0?1:-1);return;
+   }
+  }
   if(base&&!base.moved&&Date.now()-base.time<260){
    if(Date.now()-tap<320){step(base.p.x,base.p.y);tap=0;}else tap=Date.now();
   }
   base=null;
  });
- area.ondblclick=()=>step();
- viewer={fit:draw,step,move:n=>{slide=Math.max(0,Math.min(x.pages-1,slide+n));display();},close:()=>{
-  wrap.remove();viewer=null;document.body.style.overflow=photos?'hidden':'';
+  area.addEventListener('touchcancel',()=>{base=null;tap=0;});
+  area.ondblclick=()=>step();
+  wrap.addEventListener('keydown',e=>{
+   if(!['ArrowLeft','ArrowRight'].includes(e.key)||!viewer)return;
+   e.preventDefault();viewer.move(e.key==='ArrowLeft'?-1:1);
+  });
+  viewer={fit:draw,step,reload:display,move:n=>{
+   const to=Math.max(0,Math.min(x.pages-1,slide+n));
+   if(to!==slide){slide=to;display();}
+  },close:()=>{
+   viewing++;wrap.remove();viewer=null;blockBehind(behind,false);
+   if(photos&&photos.close)photos.close(slide);
+   document.body.style.overflow=!overlay.hidden||activePicker()?'hidden':'';
+   returnFocus(opener);
   const picker=page==='edit'&&editing===x&&$('#whichPage');
   if(picker&&slide!==scanPage()){
    setScanPage(picker,slide);changeScanPage();
@@ -172,7 +237,7 @@ let page='home',previous='home',items=[],editing=null,selected='',isNew=false,fo
 let filter='all',query='',order=0,extra={},homeScroll=0,stripScroll=0,choosing=false,chosen=new Set(),showBack=false,lockOn=false,notifications=false;
 let scanning=new Set(),rawText='',scanFields=null,exportIds=[];
 const active=()=>items.filter(x=>!x.trashed&&!x.archived);
-const current=()=>items.find(x=>x.id===selected);
+const current=()=>byId(selected);
 const ordered=rows=>rows.slice().sort((a,b)=>b.created-a.created);
 const personal=x=>x.kind==='id'||x.back||x.textOnly||x.privateImport;
 const rawAction=x=>x&&x.hasRaw&&!nonPublic(x)?act('raw','查看识别原文','scan'):'';
@@ -201,23 +266,149 @@ function nav(on){
 let collectionOrigin=null;
 function reset(){filter='all';query='';extra={};order=0;stripScroll=0;choosing=false;chosen.clear();collectionOrigin=null;}
 function next(which,html,scroll=0){
+ if(which!=='library'){cardResults=[];rendered=0;}
  page=which;screenEl.innerHTML=html;fit();window.scrollTo(0,scroll);
 }
 function act(action,label,ic='',key='',cls='link'){
  return `<button data-do="${action}" data-key="${esc(key)}" class="${cls}">${ic?icon(ic,18):''}${esc(label)}</button>`;
 }
-function starBtn(x){
- return `<button class="star" data-do="star" data-key="${x.id}" aria-label="${x.star?'取消收藏':'收藏'}"><span class="${x.star?'fav':''}">${icon('star',18,x.star?'#efb454':'none')}</span></button>`;
+function starIcon(x){
+ return `<span class="${x.star?'fav':''}">${icon('star',18,x.star?'#efb454':'none')}</span>`;
 }
+function starBtn(x){
+ return `<button class="star" data-do="star" data-key="${x.id}" aria-label="${x.star?'取消收藏':'收藏'}">${starIcon(x)}</button>`;
+}
+// An ordered set of IDs keeps progress stable while OCR changes titles, dates or
+// types. A bookmark is a convenience, never a source of records or permissions.
+const reviewFlow=(()=>{
+ let ids=[],positions=new Map(),later=new Set(),at='',moving=null,lastMark='',failed=new Set();
+ // Search and category constraints apply to this editor session only. Keep
+ // the complete local bookmark so clearing a filter can resume the same batch.
+ let scope=null;
+ const filtered=()=>!!query.trim()||Object.values(extra).some(Boolean)||!['all','review'].includes(filter);
+ const eligible=x=>x&&x.review&&!x.trashed&&!x.archived;
+ const live=id=>eligible(byId(id));
+ function install(data={}){
+  scope=null;ids=unique(Array.isArray(data.ids)?data.ids:[]);
+  positions=new Map(ids.map((id,i)=>[id,i]));later=new Set(data.later||[]);
+  at=positions.has(data.at)?data.at:'';moving=null;lastMark='';
+ }
+ function load(data,records){
+  failed.clear();install(data||{});
+  const pendingRows=ordered((records||[]).filter(eligible));
+  if(!pendingRows.some(x=>positions.has(x.id)))install({ids:pendingRows.map(x=>x.id)});
+ }
+ function rank(x){return positions.has(x.id)?positions.get(x.id):ids.length;}
+ function begin(batch){if(batch.length)install({ids:batch,at:batch[0]});}
+ function checkpoint(){
+  const mark=JSON.stringify({ids,at,later:Array.from(later)});
+  if(mark===lastMark)return;
+  lastMark=mark;direct('reviewPosition',JSON.parse(mark));
+ }
+ function pending(){
+  const activeIds=new Set(items.filter(eligible).map(x=>x.id));
+  return ids.filter(id=>activeIds.has(id));
+ }
+ function resume(found){
+  if(ids.length<2||!found.length)return '';
+  const visible=new Set(found.filter(eligible).map(x=>x.id)),remaining=ids.filter(id=>visible.has(id));
+  if(!remaining.length)return '';
+  const target=remaining.includes(at)?at:remaining.find(id=>!later.has(id))||remaining[0];
+  return '<div class="resumeRow"><span>'+ordinal(target)+'<small>'+(filtered()?'筛选内本组还有 ':'本组还有 ')+''+remaining.length+' 份待校对</small></span>'+
+   act('detail',later.has(target)?'处理跳过项':remaining.length===ids.length&&target===ids[0]?'开始校对':'继续校对','scan',target,'secondary')+'</div>';
+ }
+ function ordinal(id){return '第 '+(positions.get(id)+1)+' / '+ids.length+' 份';}
+ function badge(x){
+  if(!eligible(x))return '';
+  const known=positions.has(x.id),tag=known&&ids.length>1?ordinal(x.id):'';
+  const info=list([x.ext==='pdf'?'PDF '+(x.pages||1)+' 页':x.textOnly?'登记':'图片',later.has(x.id)?'已跳过':'']);
+  return '<span class="reviewBadge">'+esc(tag||info)+'</span>'+(tag?'<span class="reviewType">'+esc(info)+'</span>':'');
+ }
+ function inScope(id){return !scope||scope.has(id);}
+ function candidates(id){
+  const left=new Set(pending()),i=positions.get(id);
+  return ids.slice(i+1).concat(ids.slice(0,i)).filter(key=>left.has(key)&&inScope(key)&&!later.has(key));
+ }
+ function enter(x,fresh){
+  moving=null;
+  if(page!=='edit')scope=null;
+  if(fresh||!eligible(x))return '';
+  if(!positions.has(x.id)){
+   // Opening an older standalone draft must not replace an unfinished batch.
+   if(pending().length)return '';
+   const choices=ordered(active().filter(eligible)).map(row=>row.id);
+   if(!choices.includes(x.id))choices.unshift(x.id);
+   install({ids:choices});
+  }
+  if(page==='library'&&filtered())scope=new Set(cardResults.filter(eligible).map(row=>row.id));
+  at=x.id;later.delete(at);checkpoint();
+  if(ids.length<2)return '';
+  const remaining=pending().filter(inScope).length;
+  return '<div class="reviewStrip"><div><b>'+ordinal(at)+'</b><small>'+(scope?'筛选内本组待校对 ':'本组待校对 ')+remaining+' 份</small></div>'+
+    act('skipReview','稍后处理')+'</div>';
+ }
+ function primary(id){
+  return act('saveNext',candidates(id).length?'保存并校对下一份':scope?'保存并返回筛选结果':'保存并结束校对','check','','primary');
+ }
+ function finishMove(){
+  const m=moving;moving=null;
+  if(!m||page!=='edit'||selected!==m.id)return false;
+  if(m.skip)later.add(m.id);else later.delete(m.id);
+  // OCR may have changed another draft's title or type while this form was
+  // open. Only advance through records in both the starting and current view.
+  if(scope)scope=new Set(rows().filter(x=>eligible(x)&&scope.has(x.id)).map(x=>x.id));
+  const todo=candidates(m.id),left=pending(),withinFilter=!!scope;
+  if(todo.length){
+   at=todo[0];edit(byId(at),false);
+   toast(m.skip?'已保留在待校对':'已保存上一份');return true;
+  }
+  if(left.length){at=left.find(id=>!later.has(id))||left[0];checkpoint();}
+  else{install();checkpoint();load(null,items);}
+  editing=null;selected='';scope=null;clearTimeout(draftTimer);
+  if(withinFilter)library(homeScroll);
+  else if(items.some(eligible))group('review');else home();
+  toast(left.length?'本组还有 '+left.length+' 份待校对':'本组已全部校对');return true;
+ }
+ function skip(){
+  if(!canAdvance())return;
+  clearTimeout(draftTimer);moving={id:selected,skip:true};
+  const form=readForm();
+  if(draftStarted||waitingDraft||JSON.stringify(form)!==formOriginal){
+   send('keep',form,'先保留这一份草稿…');
+  }else finishMove();
+ }
+ function canAdvance(){return page==='edit'&&!isNew&&editing&&editing.review&&live(selected)&&ids.length>1&&positions.has(selected)&&!moving;}
+ function markAdvance(){if(!canAdvance())return false;moving={id:selected,skip:false};return true;}
+ function event(name,data){
+  if(name==='reviewPositionError'){lastMark='';toast('本次校对位置未记住，原件仍在待校对');return true;}
+  if(name==='error'||name==='cancel')moving=null;
+  if(name==='init')load(data.reviewPosition,data.items);
+  if(name==='restored')load(data.reviewPosition||{ids,at,later},data.items);
+  if(name==='batch')begin(data.ids||[]);
+  if(name==='scanError')failed.add(data.id);
+  if(name==='scan'||name==='reviewed'){if(data.raw||data.item&&data.item.scanned)failed.delete(data.id);else failed.add(data.id);}
+  if((name==='saved'||name==='kept')&&moving&&moving.skip===(name==='kept')){
+   busy.hidden=true;saveInFlight=false;items=data.items;
+   if(name==='saved'&&live(moving.id)){moving=null;toast('未能确认保存，请重试');return true;}
+   return finishMove();
+  }
+  if(name==='saved'&&positions.has(selected)&&editing&&editing.review){
+   const next=ids.slice(positions.get(selected)+1).concat(ids).find(id=>id!==selected&&live(id)&&!later.has(id));
+   at=next||'';checkpoint();
+  }
+  return false;
+ }
+ return {rank,enter,primary,resume,badge,skip,markAdvance,event,failed:id=>failed.has(id)};
+})();
 function reviewHint(x){
  if(x.damaged)return '文件待检查';
- return scanning.has(x.id)?'识别中':x.writing?'继续填写草稿':'打开核对内容';
+ return scanning.has(x.id)?'识别中':x.writing?'继续填写草稿':x.scanned?'已识别，请核对':reviewFlow.failed(x.id)&&!personal(x)?'识别未完成，可重试':'打开核对内容';
 }
 function card(x){
  const hidden=nonPublic(x),on=chosen.has(x.id);
  const meta=x.review?reviewHint(x):x.damaged?'文件待检查':hidden?(x.trashed?'可恢复':(due(x)?dueText(x):x.textOnly?'仅登记信息':'原件已隐藏')):list([x.level||x.category||kindName(x),(x.date||'').slice(0,7).replace('-','.')]);
- return `<article class="card ${on?'chosen':''}"><button class="open-card" data-do="${choosing?'toggle':'detail'}" data-key="${x.id}" ${choosing&&hidden?'disabled':''}>
- <div class="pic">${hidden?`<div class="shield">${icon(x.review?'scan':x.trashed?'restore':'id',34)}${icon('lock',14)}</div>`:thumb(x)}</div>
+ return `<article class="card ${on?'chosen':''}"><button class="open-card" data-do="${choosing?'toggle':'detail'}" data-key="${x.id}" ${choosing?'aria-pressed="'+on+'"':''} ${choosing&&hidden?'disabled':''}>
+ <div class="pic">${hidden?`<div class="shield">${reviewFlow.badge(x)}${icon(x.review?'scan':x.trashed?'restore':'id',34)}${icon('lock',14)}</div>`:thumb(x,false,true)}</div>
  <h3>${esc(displayName(x))}</h3><p>${esc(meta)}</p></button>
  ${choosing?(hidden?'':`<span class="tick">${on?icon('check',17):''}</span>`):x.trashed||x.review?'':starBtn(x)}</article>`;
 }
@@ -226,14 +417,14 @@ function firstBackup(){
  if(health.time||health.damaged||health.mirrorUnavailable||prefs.backupGuideAfter>Date.now())return '';
  return `<div id="firstBackup">
  <div>${icon('archive',20)}<b>在这台手机上首次备份</b></div>
- <p>换机前请把加密备份另存到其他设备，密码分开保管。</p>
+ <p>换机前另存到其他设备，密码分开保管。</p>
  <div>${act('backup','导出加密备份')}${act('laterBackup','7 天后再提示')}</div></div>`;
 }
 function home(scroll=0){
  clearTimeout(draftTimer);editing=null;selected='';reset();
  const all=active(),count=key=>all.filter(x=>matches(x,key)).length;
  const pending=count('review'),ending=all.filter(due);
- const pendingBackup=health.dirty?'待备份 '+health.dirty:items.some(x=>!x.trashed)&&(health.removed||health.packages)?'有改动待备份':'备份';
+ const pendingBackup=health.dirty?'待备份 '+health.dirty:items.some(x=>!x.trashed)&&(health.removed||health.packages||health.options)?'有改动待备份':'备份';
  let body=titlebar('荣誉册',act('backupMenu',pendingBackup,'archive','','backup'));
  if(health.mirrorUnavailable)body+='<div class="home" style="padding-bottom:6px">'+act('backupMenu','本机目录副本未更新，请另存备份并检查空间','archive','','notice')+'</div>';
  if(health.damaged)body+='<div class="home" style="padding-bottom:6px">'+act('audit','有 '+health.damaged+' 个文件需要检查','restore','','notice')+'</div>';
@@ -252,16 +443,16 @@ function home(scroll=0){
   body+=`<section class="intro"><img class="art" src="album.svg" alt="奖状与收藏夹"><h2>收好你的每一份证明</h2><p>从第一张奖状，到毕业证和职业资格证</p>
   <div class="start">${act('gallery','从相册选择','image','','primary')}<div class="startMore pdfSources">${act('photo','拍照','camera','','secondary')}${act('pdfPick','选 PDF','file','','secondary')}${act('pick','系统文件','','','secondary')}</div></div>
   ${act('restore','从旧手机备份恢复','restore')}
-  <div class="privacy">${icon('lock',14)}本机加密保存，支持离线识别</div></section>`;
+  <div class="privacy">${icon('lock',14)}本机加密保存，支持离线识别</div><div class="introHint">点下方「＋」也能登记证件和到期日</div></section>`;
  }else{
  body+=`<section class="home">
- <div class="banner"><div><div class="kicker">我的档案</div><div class="stats"><strong>${all.length}</strong> 份记录<i class="sep"></i><strong class="mini">${count('star')}</strong> 已收藏</div></div>${medal(true)}</div>
+ <div class="banner"><div><div class="kicker">我的档案</div><div class="stats"><span><strong>${all.length}</strong> 份记录</span><span><i class="sep"></i><strong class="mini">${count('star')}</strong> 已收藏</span></div></div>${medal(true)}</div>
  <div class="quick">${[['award','奖状','award'],['cert','证书','file'],['id','证件','id']].map(([key,name,ic])=>`<button data-do="group" data-key="${key}">${icon(ic,22)}<span>${name} <b>${count(key)}</b></span></button>`).join('')}</div>
- ${pending?act('group',pending+' 份新档案待校对','scan','review','notice'):''}
- ${ending.length?act('group',ending.length+' 份档案即将到期或已过期','time','expiring','notice'):''}
+ ${pending||ending.length?`<div class="todoRow">${pending?act('group',pending+' 份待校对','scan','review','notice'):''}${ending.length?act('group',ending.length+' 份即将到期或已过期','time','expiring','notice'):''}</div>`:''}
  ${firstBackup()}
- <button class="packentry" data-do="packs" ${prefs.hidePacks?'hidden':''}><i>${icon('folder',21)}</i><span><b>我的材料包</b><small>${packs.length?'已保存 '+packs.length+' 个组合，可直接导出':'组合常用档案，按需导出'}</small></span>${icon('right',17)}</button>
- ${prefs.hideWall?'':wallButton()}
+ <div class="homeTools">
+ <button class="packentry" data-do="packs" ${prefs.hidePacks?'hidden':''}><i>${icon('folder',21)}</i><span><b>我的材料包</b><small>${packs.length?'已存 '+packs.length+' 组':'组合导出'}</small></span>${icon('right',17)}</button>
+ ${prefs.hideWall?'':wallButton()}</div>
  ${section('最近添加','library','全部档案')}<div class="grid">${ordered(all).slice(0,6).map(card).join('')}</div>
  </section>`;
  }
@@ -279,13 +470,21 @@ function matches(x,k){
  if(k==='cert')return x.kind!=='id'&&x.kind!=='award';
  return k==='all'||x.kind===k;
 }
-function rows(){
+// A pending draft may have a better title than the file name or OCR guess.
+// Do not index the draft of a personal ID or edits to an already saved record.
+function draftKeywords(x){
+ const d=x.review&&!personal(x)&&x.writing;
+ if(!d||d.kind==='id')return '';
+ return [d.name,d.title,d.issuer,d.category,d.project,d.date,d.schoolYear,d.gradeYear,d.term,d.location].join(' ');
+}
+function rows(scope=filter){
  const needle=query.toLowerCase().trim();
- return items.filter(x=>matches(x,filter)&&['schoolYear','gradeYear','term','stage','location'].every(k=>!extra[k]||x[k]===extra[k])&&(!extra.kind||x.kind===extra.kind)&&(!extra.cat||x.category===extra.cat)&&(!extra.level||x.level===extra.level)&&(!extra.prize||x.prize===extra.prize)&&
+ return items.filter(x=>matches(x,scope)&&['schoolYear','gradeYear','term','stage','location'].every(k=>!extra[k]||x[k]===extra[k])&&(!extra.kind||x.kind===extra.kind)&&(!extra.cat||x.category===extra.cat)&&(!extra.level||x.level===extra.level)&&(!extra.prize||x.prize===extra.prize)&&
  (!extra.holder||x.holder===extra.holder)&&(!extra.year||(x.date||'').slice(0,4)===extra.year)&&(!extra.from||x.date&&x.date.padEnd(10,'9')>=extra.from)&&(!extra.to||x.date&&x.date<=extra.to)&&
- (!needle||[x.name,x.title,x.holder,x.number,x.category,x.issuer,x.date,x.expires,x.note,x.location,x.schoolYear,x.term,x.gradeYear,x.role,x.team,x.mentor,x.story,x.period,x.stage,x.score,x.grade,x.level,x.prize,x.project,x.major,x.hours,x.subtype,kindName(x)].join(' ').toLowerCase().includes(needle)))
+ (!needle||[x.name,x.title,x.holder,x.number,x.category,x.issuer,x.date,x.expires,x.note,x.location,x.schoolYear,x.term,x.gradeYear,x.role,x.team,x.mentor,x.story,x.period,x.stage,x.score,x.grade,x.level,x.prize,x.project,x.major,x.hours,x.subtype,kindName(x),draftKeywords(x)].join(' ').toLowerCase().includes(needle)))
  .sort((a,b)=>{
-  if(filter==='due'||filter==='expiring'||order===3)return remaining(a)-remaining(b)||b.created-a.created;
+  if(scope==='review'&&!order)return reviewFlow.rank(a)-reviewFlow.rank(b)||b.created-a.created;
+  if(scope==='due'||scope==='expiring'||order===3)return remaining(a)-remaining(b)||b.created-a.created;
   if(order===1)return (b.date||'').localeCompare(a.date||'')||b.created-a.created;
   if(order===2)return a.name.localeCompare(b.name,'zh-CN');
   if(order===4)return (levels.indexOf(a.level)+1||99)-(levels.indexOf(b.level)+1||99);
@@ -296,36 +495,99 @@ function library(scroll=0){
  const title=filter==='trash'||filter==='archived'?groups[filter]:'全部档案';
  const chips=['all','award','cert','id','star','review','due'];
  if(filter==='expiring')chips.unshift('expiring');
- const head=filter==='trash'||filter==='archived'?bar(title,''):titlebar(title,act('choose',choosing?'取消':'批量导出',choosing?'':'save'));
+ const head=filter==='trash'||filter==='archived'?bar(title,''):titlebar(title,act('choose',choosing?'取消':'批量管理',choosing?'':'save'));
  let search=`<div class="searchline"><div class="search">${icon('search',18)}<input id="query" placeholder="名称、单位、原件位置或年级" value="${esc(query)}" maxlength="100" enterkeyhint="search"><button id="clearQ" data-do="clearQ" aria-label="清除搜索" ${query?'':'hidden'}>${icon('close',17)}</button></div>${act('filters',Object.values(extra).some(Boolean)?'已筛选':'筛选','settings','','year')}</div>`;
  let strip=chips.includes(filter)?`<nav class="filters">${chips.map(k=>act('filter',groups[k],k==='star'?'star':'',k,'chip '+(k===filter?'active':''))).join('')}</nav>`:'';
  next('library',head+`<section class="home lib">${search+strip}
  ${filter==='trash'?'<p class="tip">可随时恢复。回收站不计入备份，永久删除需要再次确认。</p>':''}
  ${choosing?'<p class="tip">仅可选择已校对的奖状和证书。切换筛选会保留勾选。</p><div id="selectionScope" aria-live="polite" hidden></div>':''}
- <div class="order"><b id="result"></b>${choosing?act('selectAll','选中当前结果'):['due','expiring'].includes(filter)?'按到期日排序':act('order',['最近添加','签发日期','名称排序','到期时间','获奖级别'][order],'sort')}</div>
- <div class="grid"></div></section>`+(choosing?' <div class="pickbar"></div>':nav('library')),0);
+  <div id="reviewResume" hidden></div>
+ <div class="order"><b id="result"></b>${choosing?act('selectAll','选中当前结果'):['due','expiring'].includes(filter)?'按到期日排序':act('order',[filter==='review'?'校对顺序':'最近添加','签发日期','名称排序','到期时间','获奖级别'][order],'sort')}</div>
+ <div id="archiveHint" hidden></div><div class="grid"></div><button id="moreCards" class="secondary" data-do="moreCards" hidden>显示更多档案</button></section>`+(choosing?' <div class="pickbar"></div>':nav('library')),0);
  $('#query').oninput=e=>{query=e.target.value;$('#clearQ').hidden=!query;showCards();};
  $('#query').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
  if($('.filters')){$('.filters').scrollLeft=stripScroll;const a=$('.chip.active');if(a&&a.offsetLeft+a.offsetWidth>$('.filters').clientWidth+stripScroll)$('.filters').scrollLeft=a.offsetLeft-100;}
- showCards();window.scrollTo(0,scroll);
+ showCards();while(rendered<cardResults.length&&document.documentElement.scrollHeight<scroll+innerHeight)appendCards();window.scrollTo(0,scroll);
 }
-function showCards(){
+const chunkSize=144;
+let cardResults=[],rendered=0;
+function appendCards(){
+ const grid=screenEl.querySelector('.grid');
+ if(!grid||page!=='library'||rendered>=cardResults.length)return;
+ const start=rendered;rendered+=Math.min(chunkSize,cardResults.length-rendered);
+ grid.insertAdjacentHTML('beforeend',cardResults.slice(start,rendered).map(card).join(''));
+ // The unrotated cards already use object-fit. Only measure new sideways images.
+ const rotated=[];
+ for(let i=start;i<rendered;i++){
+  if(cardResults[i].turn%2){const img=grid.children[i].querySelector('.pic img');if(img)rotated.push(img);}
+ }
+ if(rotated.length)fitImages(rotated);
+ const more=$('#moreCards');if(more)more.hidden=rendered===cardResults.length;
+}
+window.addEventListener('scroll',()=>{
+ if(page==='library'&&rendered<cardResults.length&&window.scrollY+window.innerHeight+550>=document.documentElement.scrollHeight)appendCards();
+},{passive:true});
+function syncChoices(){
+ const visible=new Set(cardResults.map(x=>x.id));
+ const usable=new Set(items.filter(availableInPack).map(x=>x.id));
+ for(const id of chosen)if(!usable.has(id))chosen.delete(id);
+ const outside=Array.from(chosen).filter(id=>!visible.has(id)).length;
+ const scope=$('#selectionScope');
+ if(scope){
+  scope.hidden=!outside;
+  scope.innerHTML=outside?`<span>已选 ${chosen.size} 份，${outside} 份不在当前结果中</span>${act('visibleOnly','只保留当前勾选')}`:'';
+ }
+ const bar=$('.pickbar');
+ if(!bar.querySelector('[data-do=material]'))bar.innerHTML=act('unselect','清空')+act('bulkTag','标签')+act('material','','save','','primary');
+ bar.querySelector('[data-do=material]').innerHTML=icon('save',18)+'整理与导出（'+chosen.size+'）';
+}
+function toggleCard(b,k){
+ if(!choosing||!availableInPack(byId(k)))return;
+ const on=!chosen.has(k);
+ if(on)chosen.add(k);else chosen.delete(k);
+ const tile=b.closest('.card');
+ tile.classList.toggle('chosen',on);b.setAttribute('aria-pressed',String(on));
+ tile.querySelector('.tick').innerHTML=on?icon('check',17):'';
+ const button=$('.pickbar [data-do=material]');
+ button.innerHTML=icon('save',18)+'整理与导出（'+chosen.size+'）';
+ const count=$('#selectionScope span');if(count)count.textContent=count.textContent.replace(/^已选 \d+ 份/,'已选 '+chosen.size+' 份');
+}
+function refreshStars(){
  const found=rows();
- $('#result').textContent=groups[filter]+'  ·  '+found.length;
- const tryArchive=!found.length&&!choosing&&filter==='all'&&query.trim()&&items.some(x=>matches(x,'archived'));
- $('.grid').innerHTML=found.map(card).join('')||`<div class="noresult">${icon('folder',36)}<p>这里还没有符合条件的档案</p>${tryArchive?'<div>'+act('archived','在已归档中搜索','search')+'</div>':''}${act(choosing?'clearSelectionFilter':'library','查看全部档案')}</div>`;
- if(choosing){
-  const visible=new Set(found.map(x=>x.id));
-  for(const id of chosen)if(!availableInPack(byId(id)))chosen.delete(id);
-  const outside=Array.from(chosen).filter(id=>!visible.has(id)).length;
-  const scope=$('#selectionScope');
-  if(scope){
-   scope.hidden=!outside;
-   scope.innerHTML=outside?`<span>已选 ${chosen.size} 份，${outside} 份不在当前结果中</span>${act('visibleOnly','只保留当前勾选')}`:'';
+ if(found.length!==cardResults.length||found.some((x,i)=>cardResults[i].id!==x.id))return showCards(true);
+ // A favorite update sends a fresh catalog. Keep the tapped button, scroll
+ // position and decoded images instead of rebuilding every loaded chunk.
+ const grid=screenEl.querySelector('.grid');
+ for(let i=0;i<rendered;i++){
+  const x=found[i];
+  if(!!x.star===!!cardResults[i].star)continue;
+  const button=grid.children[i].querySelector('.star');
+  if(button){
+   button.setAttribute('aria-label',x.star?'取消收藏':'收藏');
+   button.innerHTML=starIcon(x);
   }
  }
- if(choosing)$('.pickbar').innerHTML=act('unselect','清空')+act('bulkTag','标签')+act('material','整理与导出（'+chosen.size+'）','save','','primary');
- fit();
+ cardResults=found;
+}
+function showCards(preserve=false){
+ const found=rows(),previousCount=rendered,top=window.scrollY;
+ const unchanged=cardResults.length===found.length&&cardResults.length&&cardResults[0].id===found[0].id;
+ cardResults=found;rendered=0;
+ $('#result').textContent=groups[filter]+'  ·  '+found.length;
+ const start=$('#reviewResume');if(start){start.innerHTML=filter==='review'&&!choosing?reviewFlow.resume(found):'';start.hidden=!start.innerHTML;}
+ const archived=!choosing&&query.trim()&&!['trash','archived'].includes(filter)?rows('archived').length:0;
+ const jump=$('#archiveHint');
+ jump.hidden=!archived;
+ jump.innerHTML=archived?act('archived',found.length?'已归档也有 '+archived+' 份匹配':'在已归档中搜索（'+archived+'）','search'):'';
+ const grid=screenEl.querySelector('.grid');
+ grid.innerHTML=found.length?'':`<div class="noresult">${icon('folder',36)}<p>这里还没有符合条件的档案</p>${act(choosing?'clearSelectionFilter':'library','查看全部档案')}</div>`;
+ $('#moreCards').hidden=true;
+ if(found.length){
+  appendCards();
+  if(unchanged||preserve)while(rendered<previousCount&&rendered<found.length)appendCards();
+ }
+ if(choosing)syncChoices();
+ if(preserve)window.scrollTo(0,top);
 }
 function options(values,value,empty='全部'){
  return `<option value="">${esc(empty)}</option>`+values.map(s=>`<option value="${esc(s)}" ${value===s?'selected':''}>${esc(s)}</option>`).join('');
@@ -341,9 +603,9 @@ function filters(){
 }
 function group(k){reset();filter=k;library();}
 function openCollection(k){
- const origin={page,query,extra,order,scroll:window.scrollY};
+ const origin={page,query,extra,order,filter,stripScroll,scroll:window.scrollY};
  reset();collectionOrigin=origin;filter=k;
- if(origin.page==='library')query=origin.query;
+ if(origin.page==='library'){query=origin.query;extra=origin.extra;}
  library();
 }
 function leaveCollection(){
@@ -351,7 +613,7 @@ function leaveCollection(){
  reset();
  if(from&&from.page==='home')home(from.scroll);
  else if(from&&from.page==='library'){
-  query=from.query;extra=from.extra;order=from.order;library(from.scroll);
+  filter=from.filter;stripScroll=from.stripScroll;query=from.query;extra=from.extra;order=from.order;library(from.scroll);
  }else me();
 }
 function refreshScanCard(id){
@@ -367,6 +629,11 @@ function refreshScanCard(id){
     btn.querySelector('b').textContent=all.filter(v=>matches(v,btn.dataset.key)).length;
    });
   }
+  if(!onHome){
+   const i=cardResults.findIndex(row=>row.id===id);
+   if(i>=0)cardResults[i]=x;
+   if(i>=rendered)return;
+  }
   const button=/^[a-zA-Z0-9_-]+$/.test(id)&&screenEl.querySelector('.grid .open-card[data-key="'+id+'"]');
   if(button){
    const status=button.querySelector('p');
@@ -374,7 +641,7 @@ function refreshScanCard(id){
    return;
   }
  }
- if(!onHome)showCards();
+ if(!onHome)showCards(true);
 }
 function remember(){previous=page;homeScroll=window.scrollY;stripScroll=$('.filters')?$('.filters').scrollLeft:0;}
 function returnTo(){
@@ -433,9 +700,10 @@ function edit(x,fresh){
  selected=x.id;isNew=fresh;rawText='';scanFields=null;
  const r=editing;
  const expires=r.expires||'';
+ const reviewStrip=reviewFlow.enter(x,fresh);
  const pageChoice=r.pages>300?`<label class="jumpPage">第<input id="whichPage" type="number" inputmode="numeric" min="1" max="${r.pages}" value="1" aria-label="输入识别页码">页</label>`:
   r.pages>1?`<select id="whichPage" aria-label="选择识别页">${Array.from({length:r.pages},(_,i)=>`<option value="${i}">第 ${i+1} 页</option>`).join('')}</select>`:'';
- next('edit',bar(fresh?'添加档案':x.review?'校对档案':'编辑档案',act('save','保存'))+`<div class="content">
+ next('edit',bar(fresh?'添加档案':x.review?'校对档案':'编辑档案',act('save','保存'))+`<div class="content">${reviewStrip}
  ${r.textOnly?'<div class="noPhoto">'+icon('id',26)+'只登记信息，无需上传照片</div>':`<div class="editpic"><button class="pic preview" data-do="zoom">${thumb(r,true)}</button><button class="turn" data-do="rotate">${icon('turn',16)}旋转</button></div>
  <div class="scanline">${r.ext!=='pdf'?act('crop','校正','zoom'):icon('scan',17)}<span id="scanStatus"></span>${pageChoice}${act('scan','识别')}</div>`}
  <div id="suggestions" hidden></div>
@@ -459,13 +727,19 @@ function edit(x,fresh){
  ${textField('title','原始标题',r.title,'证书上的原文标题')}
  <label class="field">备注<textarea id="note" maxlength="2000" placeholder="记下重要细节">${esc(r.note)}</textarea></label>
  <label class="check"><input type="checkbox" id="fav" ${r.star?'checked':''}>加入收藏</label>
- <button class="primary" data-do="save">${icon('check',20)}${x.review&&!fresh?'校对完成，保存档案':'保存档案'}</button>${!fresh&&x.review?act('remove','移入回收站','trash','','remove'):''}</div>`);
+  ${reviewStrip?'<div class="followReview">'+reviewFlow.primary(selected)+'</div>':'<button class="primary" data-do="save">'+icon('check',20)+(x.review&&!fresh?'校对完成，保存档案':'保存档案')+'</button>'}${!fresh&&x.review?act('remove','移入回收站','trash','','remove'):''}</div>`);
  $('#picker').onchange=e=>{$('#date').value=e.target.value;};
  $('.content').addEventListener('input',scheduleDraft);$('.content').addEventListener('change',scheduleDraft);
+ $('.content').addEventListener('input',e=>{
+  if(e.target.classList.contains('suggested')){e.target.classList.remove('suggested');suggestionStatus();}
+ });
  const subtypes={};
  $('#type').onchange=()=>{
   rememberSpecific();subtypes[r.kind]=r.subtype;
   r.kind=typeKey();r.subtype=subtypes[r.kind]||'';kindFields();
+  const box=$('#suggestions');
+  if(r.kind==='id'&&box.dataset.history)invalidateScan();
+  else if(box.hidden)offerReviewEvidence();
  };
  $('#type option').disabled=true;
  if(x.back||x.privateImport||x.textOnly)$('#type').disabled=true;
@@ -479,6 +753,7 @@ function edit(x,fresh){
   picker.onchange=changeScanPage;renderScanPage();
  }
  kindFields();scanStatus();setupTerm();formOriginal=JSON.stringify(readForm());
+ offerReviewEvidence();
 }
 function typeKey(){return Object.keys(typeNames).find(k=>typeNames[k]===$('#type').value)||'other';}
 function rememberSpecific(){
@@ -531,10 +806,11 @@ function validDates(data){
  if(data.expires&&data.date>data.expires){toast('到期日不能早于签发日期');return false;}
  return true;
 }
-function save(){
+function save(advance=false){
  const x=readForm();
  if(!x.name){syncDraft(false);$('#name').focus();return toast('请填写名称');}
  if(!validDates(x)){syncDraft(false);return;}
+ if(advance&&!reviewFlow.markAdvance())return;
  clearTimeout(draftTimer);saveInFlight=true;send('save',x,'正在加密保存…');
 }
 function setScanPage(picker,number){
@@ -559,7 +835,7 @@ function renderScanPage(){
 function invalidateScan(){
  if(scanning.delete(editing.id))direct('cancelScan',{id:editing.id});
  rawText='';scanFields=null;
- $('#suggestions').hidden=true;$('#suggestions').innerHTML='';
+ $('#suggestions').hidden=true;$('#suggestions').innerHTML='';delete $('#suggestions').dataset.history;
  for(const el of document.querySelectorAll('.content .suggested'))el.classList.remove('suggested');
  scanStatus('可重新识别，保留已填内容');
 }
@@ -573,13 +849,46 @@ function changeScanPage(){
   }
   setScanPage(picker,n-1);
  }
- invalidateScan();renderScanPage();
+ invalidateScan();renderScanPage();offerReviewEvidence();
 }
 function scanStatus(msg){
  if(page!=='edit'||!$('#scanStatus'))return;
  const on=scanning.has(editing.id);
- $('#scanStatus').textContent=on?'本机识别中，可先填写':msg||(editing.scanned?'已识别，请核对':'离线识别');
+ $('#scanStatus').setAttribute('role','status');$('#scanStatus').textContent=on?'本机识别中，可先填写':msg||(editing.scanned?'已识别，请核对':'离线识别');
  $('[data-do=scan]').disabled=on;
+}
+function suggestionStatus(){
+ const n=document.querySelectorAll('.content .suggested').length;
+ const compare=!!$('#suggestions [data-do=suggest]');
+ if(!$('#suggestions').hidden)scanStatus(n?'请核对 '+n+' 个标色项':compare?'已保留手填，建议可对照':'已识别，可查看原文');
+}
+function canReadEvidence(){
+ if(page!=='edit'||isNew||!editing||!editing.review||personal(editing)||typeKey()==='id'||scanning.has(selected))return false;
+ const x=current();
+ return x&&x.review&&x.hasReviewText&&!x.trashed&&!x.archived&&!personal(x)&&
+  !(x.writing&&x.writing.kind==='id')&&scanPage()===(x.scanPage||0)&&
+  (editing.turn||0)===(x.turn||0)&&(editing.fix||'')===(x.fix||'')&&(editing.displayId||editing.id)===(x.displayId||x.id);
+}
+function offerReviewEvidence(){
+ if(!canReadEvidence())return;
+ const box=$('#suggestions');
+ box.dataset.history='1';box.hidden=false;
+ box.innerHTML='<div class="suggest">'+act('reviewEvidence','查看识别依据','file')+'</div>';
+ scanStatus('已识别，请核对');
+}
+function reviewEvidence(data){
+ if(!canReadEvidence()||selected!==data.id||scanPage()!==data.page||current().scanned!==data.scanned||!data.raw)return;
+ $('#suggestions').dataset.history='1';
+ rawText=data.raw;scanFields=Object.assign({},data.fields);
+  if($('#type').disabled||(editing.activeFile&&scanFields.kind==='id'))delete scanFields.kind;
+ $('#suggestions').hidden=false;
+ $('#suggestions').innerHTML=`<div class="suggest">${act('seeRaw','查看原文','file')}${Object.keys(scanFields).length?act('suggest','对照建议','scan'):''}</div>`;
+ // Never re-apply a result to a saved draft. Only flag values already present.
+ for(const key of Object.keys(scanFields)){
+  const el=document.getElementById(key);
+  if(el&&el.value&&el.value===scanFields[key]&&el.closest('.content'))el.classList.add('suggested');
+ }
+ suggestionStatus();showRaw(rawText,editing.pages>1?scanPage():-1);
 }
 function suggestResult(data){
  if((data.page!=null&&data.page!==scanPage())||(data.source&&data.source!==(editing.displayId||editing.id))||
@@ -587,7 +896,9 @@ function suggestResult(data){
   scanStatus('预览已切换，请重新识别');return;
  }
  if(!data.raw){scanStatus('未读到文字，可手填');return;}
+ delete $('#suggestions').dataset.history;
  rawText=data.raw;scanFields=Object.assign({},data.fields);
+ for(const el of document.querySelectorAll('.content .suggested'))el.classList.remove('suggested');
  // Show the same category choices as the visible form. A disabled type
  // cannot be applied, even if the scan suggested an otherwise valid type.
  if($('#type').disabled||(editing.activeFile&&scanFields.kind==='id'))delete scanFields.kind;
@@ -610,9 +921,10 @@ function suggestResult(data){
   if(pristine&&(!el.value||k==='name')){el.value=f[k];el.classList.add('suggested');}
   else if(el.value!==f[k])differences=true;
  }
- suggestTerm();validity();scanStatus('标色处请核对');if(pristine)scheduleDraft();
+ suggestTerm();validity();if(pristine)scheduleDraft();
  $('#suggestions').hidden=false;
  $('#suggestions').innerHTML=`<div class="suggest">${act('seeRaw','查看原文','file')}${differences?act('suggest','查看建议','scan'):''}</div>`;
+ suggestionStatus();
 }
 function offer(){
  const f=scanFields;
@@ -620,20 +932,22 @@ function offer(){
  sheet('选择要采用的建议',rows+act('useFields','应用选中内容','','','primary'));
 }
 function useFields(){
+ const fields=scanFields;
+ if(!fields){dismiss();return;}
  const list=Array.from(overlay.querySelectorAll('input:checked')).map(x=>x.dataset.field);
- if(list.includes('kind')&&editing.activeFile&&scanFields.kind==='id')return toast('请先切换到初始原件，再改为个人证件');
+ if(list.includes('kind')&&editing.activeFile&&fields.kind==='id')return toast('请先切换到初始原件，再改为个人证件');
  if(list.includes('kind')&&!editing.back&&!editing.privateImport&&!editing.textOnly){
-  if(typeKey()!==scanFields.kind){$('#type').value=typeNames[scanFields.kind];$('#type').onchange();}
+  if(typeKey()!==fields.kind){$('#type').value=typeNames[fields.kind];$('#type').onchange();}
  }
  revealFields(list);
  let missing=0;
  for(const k of list)if(k!=='kind'){
   if(k==='indefinite'){$('#long').checked=true;$('#expires').value='';continue;}
   const el=$('#'+k);
-  if(el){el.value=scanFields[k];if(k==='expires')$('#long').checked=false;el.classList.add('suggested');}
+  if(el){el.value=fields[k];if(k==='expires')$('#long').checked=false;el.classList.add('suggested');}
   else missing++;
  }
- suggestTerm();validity();dismiss();scheduleDraft();if(missing)toast('部分字段与当前类型不符，未填入');
+ suggestTerm();validity();dismiss();scheduleDraft();suggestionStatus();if(missing)toast('部分字段与当前类型不符，未填入');
 }
 
 
@@ -704,7 +1018,7 @@ function correction(){
   if(!loaded)return;
   let fix=p.map(pt=>pt.map(v=>Math.round(v*1000)).join(',')).join(',')+','+Number($('#contrast').checked);
   editing.fix=fix==='0,0,1000,0,1000,1000,0,1000,0'?'':fix;
-  $('.editpic .pic').innerHTML=thumb(editing,true);invalidateScan();dismiss();fit();scheduleDraft();toast('已更新预览，保存后生效');
+  $('.editpic .pic').innerHTML=thumb(editing,true);invalidateScan();offerReviewEvidence();dismiss();fit();scheduleDraft();toast('已更新预览，保存后生效');
  };
 }
 
@@ -727,11 +1041,11 @@ function me(){
  ${line('audit','check','检查本机文件','验证加密原件、背面、附件和缩略图')}
  ${line('archived','folder','已归档','共 '+items.filter(x=>matches(x,'archived')).length+' 份，不在首页展示')}
  ${line('trash','trash','回收站','共 '+items.filter(x=>x.trashed).length+' 份，可恢复或永久删除')}
- ${line('about','file','关于荣誉册','ZeMedalBook 4.3.3 · 隐私与许可')}</section>`+nav('me'));
+ ${line('about','file','关于荣誉册','ZeMedalBook 4.4.0 · 隐私与许可')}</section>`+nav('me'));
 }
 const noticeNames={project:'MITNC-1.0',components:'组件和模型来源',paddle:'PaddleOCR',rapid:'RapidOCR',runtime:'ONNX Runtime',notices:'第三方版权声明'};
 function about(){
- sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.3.3 · © 2026 Ze</small></div></div>
+ sheet('关于荣誉册',`<div class="zeMark"><span aria-hidden="true">Ze</span><div><b>ZeMedalBook</b><small>荣誉册 4.4.0 · © 2026 Ze</small></div></div>
  <p>在手机上收好每一份荣誉。无需注册，文字识别在本机完成。</p>
  ${option('privacyInfo','lock','隐私政策','权限、文件存储、删除与反馈')}
  ${option('usageInfo','check','使用须知','换机、备份、识别与导出风险')}
@@ -740,11 +1054,11 @@ function about(){
 }
 function infoPage(privacy){
  sheet(privacy?'隐私政策':'使用须知',`<div class="zeInfo">${privacy?`
- <small>荣誉册 4.3.3 · 2026 年 12 月</small>
+ <small>荣誉册 4.4.0 · 2026 年 12 月</small>
  <h3>谁能看到档案</h3><p>应用不申请联网权限，不设账号、广告或分析服务。导入的原件、预览、识别文字、字段和草稿在本机加密保存。解锁手机的人可能看到档案，建议在「我的」开启应用锁。</p>
  <h3>相册、相机和文件夹</h3><p>相册权限用于显示可访问照片、缩略图和月份。也可点「系统文件」单独选取。拍照调用系统相机。PDF 文件夹只在你授权后读取，包括子文件夹。仅确认导入的文件会收录。</p>
  <p>可在系统设置撤销相册权限，或在「选择 PDF → 管理」移除文件夹授权。撤销不会删除已导入副本。所选云盘、输入法和系统相机按各自设置处理数据。</p>
- <h3>本机记录与提醒</h3><p>预览、拍照、识别和恢复时可能产生临时文件。用完后尝试清理，中断可能导致短暂残留。应用锁开关、提醒日期和部分显示偏好另存在本机。通知不显示姓名或证件号，可在系统设置关闭。开机权限用于保留提醒任务。</p>
+ <h3>本机记录与提醒</h3><p>预览、拍照、识别和恢复时可能产生临时文件。用完后尝试清理，中断可能导致短暂残留。应用锁开关、提醒日期和部分显示偏好另存在本机。加密备份可携带外观、入学年份、学期与常用水印，恢复时由你勾选。应用锁、系统授权和备份提醒需在新设备单独设置。通知不显示姓名或证件号，可在系统设置关闭。开机权限用于保留提醒任务。</p>
  <h3>删除和分享</h3><p>移入回收站后仍可恢复，需在回收站永久删除。删除本机档案不会清除相册、原始 PDF、外部备份或已导出的文件。未加密的导出副本由你自行管理。</p>
  <h3>问题反馈</h3><p>请在项目 GitHub 的 Issues 使用虚构资料说明步骤。不要附原件、备份、密码、个人信息或未脱敏的截图。安全问题请按仓库 SECURITY.md 私下报告。</p>`:`
  <h3>换机或升级前</h3><p>到「我的 → 备份与恢复」导出加密备份，复制到另一台设备，用「校验或恢复备份」检查后选「只校验」。确认新机能恢复前，保留旧机数据和旧备份。不要依赖系统换机工具。</p>
@@ -783,7 +1097,22 @@ function stats(scroll=0){
 function showRaw(text,n=-1){
  sheet('识别原文'+(n>=0?' · 第 '+(n+1)+' 页':''),`<p>请和原图核对，可长按选中复制。</p><div class="raw">${esc(text||'暂无识别文字')}</div>${act('dismiss','关闭','','','secondary')}`);
 }
+function readingSize(scale){
+ const root=document.documentElement;
+ root.classList.toggle('largeType',scale>=1.25);
+ root.classList.toggle('extraType',scale>=1.5);
+}
 window.receive=function(event,data){
+ if(event==='fontScale'){
+  if(cancelMask)cancelMask();
+  readingSize(data);
+  requestAnimationFrame(()=>{
+   fit();
+   if(packet&&packet.precise&&$('#rendered'))paintPrecision();
+  });return;
+ }
+ if(data&&data.fontScale)readingSize(data.fontScale);
+ if(event==='storageProgress'){if(!busy.hidden)wait(data);return;}
  if(event==='licenseText'){
   const box=$('#noticeText');
   if(box&&box.dataset.name===data.name)box.textContent=data.text;
@@ -794,6 +1123,8 @@ window.receive=function(event,data){
  if(lifeEvent(event,data))return;
  if(data&&data.health)health=data.health;
  if(data&&data.packs)packs=data.packs;
+ if(reviewFlow.event(event,data))return;
+ if(event==='reviewEvidence'){busy.hidden=true;reviewEvidence(data);return;}
  if(extraEvent(event,data))return;
  if(event==='notices'||event==='lock'){
   if(event==='notices')notifications=data;else lockOn=data;
@@ -826,7 +1157,7 @@ window.receive=function(event,data){
   data.ids.forEach(id=>scanning.add(id));if(data.ids.length)group('review');else if(page==='home')home();else library();
  }else if(event==='init'||event==='restored')home();
  else if(event==='star'){
-  if(page==='library')showCards();else if(page==='detail')detail(selected,true);else if(page==='home')home(window.scrollY);
+  if(page==='library')refreshStars();else if(page==='detail')detail(selected,true);else if(page==='home')home(window.scrollY);
  }else if(event==='saved'){
   if(isNew)home();else detail(selected);
  }else if(event==='side')detail(selected);
@@ -898,7 +1229,8 @@ document.addEventListener('click',e=>{
  case 'detail':detail(k);break;
  case 'star':send('star',{id:k},'正在更新收藏…');break;
  case 'choose':chosen.clear();choosing=!choosing;library(window.scrollY);break;
- case 'toggle':if(chosen.has(k))chosen.delete(k);else chosen.add(k);showCards();break;
+ case 'toggle':toggleCard(b,k);break;
+ case 'moreCards':appendCards();break;
  case 'selectAll':rows().filter(availableInPack).forEach(x=>chosen.add(x.id));showCards();break;
  case 'clearSelectionFilter':filter='all';query='';extra={};stripScroll=0;library();break;
  case 'visibleOnly':{
@@ -918,7 +1250,7 @@ document.addEventListener('click',e=>{
   dismiss();library();break;
  case 'filter':stripScroll=$('.filters').scrollLeft;filter=k;library();break;
  case 'clearQ':query=$('#query').value='';b.hidden=true;showCards();break;
- case 'order':sheet('排序方式',['最近添加','签发日期','名称排序','到期时间','获奖级别'].map((s,i)=>act('sort',s,order===i?'check':'',String(i),'option')).join(''));break;
+ case 'order':sheet('排序方式',[filter==='review'?'校对顺序':'最近添加','签发日期','名称排序','到期时间','获奖级别'].map((s,i)=>act('sort',s,order===i?'check':'',String(i),'option')).join(''));break;
  case 'sort':order=Number(k);dismiss();library();break;
  case 'group':group(k);break;
  case 'archived':case 'trash':openCollection(a);break;
@@ -930,13 +1262,23 @@ document.addEventListener('click',e=>{
  case 'front':showBack=false;detail(id,true);break;
  case 'backSide':showBack=true;detail(id,true);break;
  case 'edit':edit(current(),false);break;
- case 'rotate':invalidateScan();editing.turn=(editing.turn+1)%4;$('.editpic img').style.transform='rotate('+editing.turn*90+'deg)';fit();scheduleDraft();break;
+ case 'rotate':invalidateScan();editing.turn=(editing.turn+1)%4;$('.editpic img').style.transform='rotate('+editing.turn*90+'deg)';fit();offerReviewEvidence();scheduleDraft();break;
  case 'crop':correction();break;
  case 'scan':invalidateScan();scanning.add(id);scanStatus();send('scan',{id,fix:editing.fix||'',turn:editing.turn,page:scanPage()});break;
  case 'suggest':offer();break;
  case 'useFields':useFields();break;
  case 'seeRaw':showRaw(rawText,editing.pages>1?scanPage():-1);break;
  case 'raw':send('raw',{id},'正在读取识别原文…');break;
+ case 'reviewEvidence':
+  if(canReadEvidence()){
+   // Flush before the read sets busy, otherwise a slow response can swallow
+   // the debounce timer without sending anything to the native draft store.
+   syncDraft(false);
+   send('reviewEvidence',{id,page:scanPage(),scanned:current().scanned},'正在读取本页识别结果…');
+  }
+  break;
+ case 'skipReview':reviewFlow.skip();break;
+ case 'saveNext':save(true);break;
  case 'save':save();break;
  case 'discard':{
    if(isNew&&editing.fromCamera){leaveEditor();break;}

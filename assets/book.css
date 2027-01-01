@@ -207,3 +207,63 @@ label.field input.suggested{background:#fff7dc;border-color:#eccf97}
 .zeInfo h3{margin:17px 0 5px;font-size:16px}.zeInfo small{color:var(--ink2)}
 .zeNotices{display:grid;gap:9px;margin:0 0 18px}.zeNotices button.secondary{width:100%;margin:0;justify-content:flex-start;padding-left:18px}
 #noticeText{font:13px/1.6 monospace;background:var(--paper);color:var(--ink);margin:12px 0 18px;max-height:57vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;-webkit-user-select:text;user-select:text}
+
+/* Keep each value with its label. Only whole metrics can wrap. */
+.banner{padding:15px 18px}.banner>div{min-width:0;flex:1}
+.banner .badge{width:22%;max-width:82px;height:auto;max-height:82px;margin:0 0 0 6px}
+.banner .stats{flex-wrap:wrap;gap:3px 8px;font-size:13px;line-height:1.4}
+.banner .stats span{white-space:nowrap;overflow-wrap:normal;display:inline-flex;align-items:baseline;gap:5px}
+.banner .stats .sep{display:inline-block;align-self:center;margin:0 4px 0 0}
+.banner .stats strong{font-size:34px}.banner .stats .mini{font-size:23px}
+.todoRow,.homeTools{display:flex;align-items:stretch;gap:8px}
+.todoRow .notice{flex:1;width:auto;justify-content:center;min-height:48px;margin:0;font-size:13px;padding:8px 5px;gap:4px}
+.todoRow .notice[data-key=expiring]{flex:1.55}
+.todoRow .notice:after{display:none}.todoRow .notice svg{width:17px}.todoRow{margin-bottom:10px}
+.home .quick{margin:12px 0}.home .quick button{height:auto;min-height:68px;gap:4px;padding:9px 2px}
+.homeTools .packentry{flex:1;gap:9px;padding:10px 11px;min-height:66px;margin:0}
+.homeTools .packentry>i{height:34px;width:34px;flex-shrink:0}
+.homeTools .packentry b{font-size:15px}.homeTools .packentry small{font-size:12px;line-height:1.4;color:var(--ink2);margin-top:3px}
+.homeTools .packentry>svg{width:14px}
+.homeTools .packentry:not([hidden]):first-child:nth-last-child(2)>svg,.homeTools .packentry:not([hidden])+.packentry>svg{display:none}
+.home .subhead{margin:16px 0 9px}
+.introHint{color:var(--ink2);font-size:13px;margin:5px 0 16px;text-align:center}
+#reviewResume{margin-top:12px}
+.reviewStrip,.resumeRow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:15px;background:var(--white);border:1px solid var(--line);padding:8px 12px}
+.reviewStrip{margin:0 0 11px}
+.reviewStrip small,.resumeRow small{display:block;color:var(--ink2);font-size:13px}
+.resumeRow .secondary{width:auto;font-size:14px;min-height:46px;height:auto;padding:9px 11px}
+.reviewStrip b,.resumeRow span{font-size:15px;font-weight:600;color:var(--wine)}.resumeRow small{font-weight:400}
+.followReview{position:sticky;bottom:0;z-index:2;background:var(--paper);padding:9px 0;border-top:1px solid var(--line)}
+.followReview .primary{min-height:50px;height:auto;padding:10px}
+.shield .reviewBadge{font-size:14px;font-weight:700;color:var(--wine);font-variant-numeric:tabular-nums}
+.shield .reviewType{font-size:12px;font-weight:500;line-height:1.35;color:var(--ink2);margin-top:-5px}
+.shield .reviewBadge~svg:first-of-type{width:25px;height:25px}
+.content .field input,.content .field select,.content .field textarea{scroll-margin-block:80px}
+.content .scanline button.link{min-height:46px;height:auto}
+.content .scanline button:first-child{border-right:0;padding-right:4px}
+.scanline span{line-height:1.45;padding:7px 0}
+#scanStatus{color:var(--ink2)}
+#archiveHint button{width:100%;height:auto;min-height:48px;background:var(--pale);border-radius:13px;justify-content:flex-start;padding:11px;margin:0 0 12px;font-size:14px}
+#moreCards{margin:17px 0}
+.card p,.field small,.sheet .hint,.privacy,.draftline{color:var(--ink2)}
+input::placeholder,textarea::placeholder{color:var(--ink2);opacity:1}
+.search{height:auto;min-height:48px;gap:6px;padding-left:11px}
+.search input{min-height:46px;flex:1;min-width:0}
+#clearQ{width:46px;height:46px;margin-right:-12px;flex-shrink:0}
+.order{margin:9px 0 6px}.order button,.link,.star,.iconbtn,[data-do=number]{min-width:46px;min-height:46px}
+.order button{height:auto;padding:6px}.chip{min-height:43px}
+#screen [data-do=number]{flex-shrink:0}#screen .year{min-height:46px}
+a:focus-visible,input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--wine);outline-offset:-2px}
+#screen .bar{gap:6px}
+@media(max-width:400px){
+ .banner{padding:14px 15px}.banner .stats{gap:1px 5px}.banner .stats strong{font-size:32px}.banner .stats .mini{font-size:22px}
+ .banner .stats span{gap:4px}.banner .stats .sep{margin:0 3px}
+ .homeTools .packentry{padding:9px;gap:7px}.homeTools .packentry b{font-size:14px}
+}
+@media(max-width:355px){
+ .banner{padding:13px}.banner .stats{gap:1px 4px}.banner .stats strong{font-size:30px}.banner .stats .mini{font-size:21px}
+ .homeTools .packentry>i{width:29px;height:31px}.homeTools .packentry{padding:8px;gap:6px}
+ .home .quick button{min-height:60px;gap:2px;padding:6px 2px}
+ .todoRow .notice{font-size:12.5px}.shield{gap:6px}.shield .reviewType{margin-top:-2px}
+}
+@media(max-height:510px){.followReview{position:relative}.reviewStrip{padding:4px 10px}.editpic .pic{min-height:105px}}

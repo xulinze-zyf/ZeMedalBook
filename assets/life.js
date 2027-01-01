@@ -58,7 +58,7 @@ function enrollment(){
  const month=(id,name,def)=>`<label class="field">${name}<select id="${id}">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===def?'selected':''}>${i+1} 月</option>`).join('')}</select></label>`;
  sheet('入学年份与学期',`<p>只需填用到的阶段。根据获奖或签发年月建议年级和学期，可在每份档案中手动更正。</p>
  <div class="twin">${stagesList.map((a,i)=>`<label class="field">${a}入学年份<input id="enter${i}" type="text" inputmode="numeric" maxlength="4" placeholder="选填" value="${esc(times[a]||'')}"></label>`).join('')}${month('autumn','上学期开始',prefs.autumn||9)}${month('spring','下学期开始',prefs.spring||2)}</div>
- <p class="tip">按跨年的学年计算。寒暑假可手动选择。设置仅保存在本机。</p>${act('saveYears','保存设置','check','','primary')}`);
+ <p class="tip">按跨年的学年计算。寒暑假可手动选择。入学年份和学期随加密备份保存，恢复时可选。</p>${act('saveYears','保存设置','check','','primary')}`);
 }
 function saveYears(){
  const starts={};
@@ -127,14 +127,17 @@ function recoverySheet(d){
  ${d.retained?`<p class="hint">${d.retained} 份档案有仅本机保存的内容或证件限制。恢复会保留这些内容和限制，附件数量按合并后显示。</p>`:''}
  <p>${d.packs?'将添加 '+d.packs+' 个材料包。':''}${groups?'本机 → 备份。勾选要采用的备份字段，其余保留本机值。切换版本时同步日期、编号、提醒、校正与草稿，原版本保留本机修改。换背面时，原背面转为附件。':'尚未写入本机。'}</p>
  ${d.repairs?`<div class="warning">核对本机文件时发现 ${d.repairs} 份原件或缩略图缺失、损坏。备份中有校验通过的同一份文件。</div><label class="check"><input id="repairFiles" type="checkbox" checked>用备份修复这 ${d.repairs} 份文件</label>`:''}
+ ${d.hasPreferences?`<label class="check"><input id="restorePreferences" type="checkbox"><span class="prefExplanation">带回个人偏好<small>用备份里的外观、首页入口、入学年份、学期和常用水印覆盖相应设置。应用锁、权限和备份提醒保持不变。</small></span></label>`:''}
  ${groups?'<div class="compare">'+groups+'</div>':''}<div class="actions">${act('dismiss','只校验','','','secondary')}${act('applyRestore','确认恢复','restore','','primary')}</div>`);
  const update=()=>{
   let count=d.added+selectedChanges().length;const apply=$('[data-do=applyRestore]');
   const fixing=$('#repairFiles')&&$('#repairFiles').checked;
-  apply.disabled=!count&&!d.packs&&!fixing;
-  apply.textContent=fixing?(count||d.packs?'确认恢复与修复':'修复 '+d.repairs+' 份'):count?'恢复 '+count+' 份':d.packs?'恢复材料包':'无可恢复项';
+  const options=$('#restorePreferences')&&$('#restorePreferences').checked;
+  apply.disabled=!count&&!d.packs&&!fixing&&!options;
+  apply.textContent=fixing?(count||d.packs||options?'确认恢复与修复':'修复 '+d.repairs+' 份'):
+   options?(count||d.packs?'确认恢复与偏好':'恢复个人偏好'):count?'恢复 '+count+' 份':d.packs?'恢复材料包':'无可恢复项';
  };
- if($('#repairFiles'))$('#repairFiles').onchange=update;
+ for(const box of ['#repairFiles','#restorePreferences'])if($(box))$(box).onchange=update;
  overlay.querySelectorAll('.conflict').forEach(g=>{
   const all=g.querySelector('.every'),fields=Array.from(g.querySelectorAll('.one'));all.disabled=!fields.length;
   all.onchange=()=>{fields.forEach(f=>f.checked=all.checked);update();};
@@ -178,18 +181,24 @@ function savePrefs(changes){
 }
 function appearance(){
  const swatches=(arr,key,def)=>arr.map(([id,title,a,b])=>`<label class="swatch"><input type="radio" name="${key}" value="${id}" ${(prefs[key]||def)===id?'checked':''}><span><i style="background:linear-gradient(130deg,${a} 65%,${b} 65%)"></i>${title}</span></label>`).join('');
- sheet('主题与荣誉墙',`<div class="palette">${swatches(themes,'theme','wine')}</div>
+ sheet('主题与荣誉墙',`<h3 class="prefTitle">配色<span id="activeTheme" role="status"></span></h3><div class="palette">${swatches(themes,'theme','wine')}</div>
  <h3 class="prefTitle">相框</h3><div class="palette">${swatches([['gold','鎏金','#9b6029','#e7c284'],['walnut','胡桃木','#623925','#915c3d'],['white','象牙白','#eee9dc','#fffefb']],'frame','gold')}</div>
  <h3 class="prefTitle">墙面</h3><div class="palette">${swatches([['linen','暖米','#f1e2ce','#d6bc9e'],['sage','浅绿','#dfebe0','#8da695'],['ink','墨蓝','#203444','#476375']],'wall','linen')}</div>
  <label class="check"><input type="checkbox" id="homeWall" ${prefs.hideWall?'':'checked'}>首页显示荣誉墙入口</label>
  <label class="check"><input type="checkbox" id="homePacks" ${prefs.hidePacks?'':'checked'}>首页显示材料包入口</label>
  <label class="field">常用水印<small>导出时可以修改或清空</small><input type="text" maxlength="40" id="markTemplate" placeholder="例如 仅供申请审核使用" value="${esc(prefs.watermark||'')}"></label>
  <div class="spaced">${act('saveLook','应用外观','check','','primary')}</div>`);
+ const showChoice=()=>{
+  const picked=overlay.querySelector('input[name=theme]:checked');
+  if(picked)$('#activeTheme').textContent='当前选择 · '+picked.nextElementSibling.textContent;
+ };
+ for(const input of overlay.querySelectorAll('input[name=theme]'))input.onchange=showChoice;
+ showChoice();
 }
 const wallAll=()=>active().filter(x=>x.kind==='award'&&!nonPublic(x));
 function wallButton(){
  const n=wallAll().length;if(!n)return '';
- return `<button class="packentry wallentry" data-do="wall"><i>${icon('award',22)}</i><span><b>荣誉墙</b><small>${n} 张奖状 · 查看年度回顾</small></span>${icon('right',17)}</button>`;
+ return `<button class="packentry wallentry" data-do="wall"><i>${icon('award',22)}</i><span><b>荣誉墙</b><small>${n} 张奖状</small></span>${icon('right',17)}</button>`;
 }
 function wallRows(){
  return wallAll().filter(x=>!wallYear||(x.date||'').slice(0,4)===wallYear).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.date||'').localeCompare(a.date||'')||b.created-a.created);
@@ -289,7 +298,10 @@ paths.pin='<path d="m13 3 8 8-2 1-2 1-3 6-4-4-6 6 6-6-5-5 6-3z"/>';
 function lifeEvent(event,data){
  if(event==='systemTheme'){nativeDark=data;applyTheme();return true;}
  if(event==='prefs'){
-  prefs=data;applyTheme();toast('设置已保存');return true;
+  prefs=data.preferences||data;health=data.health||health;applyTheme();
+  if(page==='home')home(window.scrollY);
+  else if(page==='me'&&overlay.hidden)me();
+  toast('设置已保存');return true;
  }
  if(event==='pinned'||event==='tagged'||event==='untagged'){
   busy.hidden=true;items=data.items;health=data.health||health;

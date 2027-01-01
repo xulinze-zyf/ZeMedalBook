@@ -142,7 +142,26 @@ async function run(width){
   let box=await tile(1).boundingBox();
   await p.mouse.move(box.x+12,box.y+12);await p.mouse.down();await p.waitForTimeout(520);await p.mouse.up();
   ok(await p.locator('.photoChoose').isVisible(),'long press full image');
+  const swipe=()=>p.locator('.viewpic').evaluate(el=>{
+   const t=x=>new Touch({identifier:1,target:el,clientX:x,clientY:220});
+   for(const [type,x] of [['touchstart',250],['touchmove',160],['touchend',60]]){
+    const point=t(x);el.dispatchEvent(new TouchEvent(type,{touches:type==='touchend'?[]:[point],changedTouches:[point],bubbles:true,cancelable:true}));
+   }
+  });
+  await swipe();ok((await p.locator('.viewer img').getAttribute('src')).endsWith('/2/large'),'swipe in full album');
+  await click('zoomStep');await swipe();
+  ok((await p.locator('.viewer img').getAttribute('src')).endsWith('/2/large'),'magnified pan stays on photo');
+  await click('prev');
   await p.locator('.photoChoose').click();await back();ok(await tile(1).innerText()==='1','select from preview');
+  await tile(1).click();ok(await tile(1).getAttribute('aria-pressed')==='false','immediate click after closing preview');
+  box=await tile(1).boundingBox();
+  await p.mouse.move(box.x+12,box.y+12);await p.mouse.down();await p.waitForTimeout(520);await p.mouse.up();
+  await p.evaluate(()=>viewer.move(239));await p.keyboard.press('ArrowRight');
+  await p.waitForFunction(()=>document.querySelector('.viewer img').src.endsWith('/241/large'));
+  ok(await p.locator('#counter').innerText()==='241 / 12643','preview loads next block');
+  await p.locator('.photoChoose').click();await back();
+  await tile(241).waitFor();
+  ok(await tile(241).getAttribute('aria-pressed')==='true','preview followed to selected tile in next block');
   await back();await click('galleryDiscard');
   ok(!await p.locator('#photoPicker').count(),'discard selection');
   await p.evaluate(()=>window.limit=0);await click('gallery');
